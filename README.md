@@ -18,7 +18,7 @@ NOC Tools is a small Bash command-line application for network diagnostics. The 
 - Ping diagnostics for a single target
 - DNS A-record diagnostics for a single domain
 - A development quality gate for maintained shell code
-- An 18-test deterministic CLI smoke suite
+- A 19-test deterministic CLI smoke suite
 
 ## Requirements
 
@@ -78,9 +78,9 @@ The diagnostic:
 - Uses a bounded two-second per-reply wait for the Linux-first MVP.
 - Runs the command with `LC_ALL=C`.
 - Preserves the complete command output under `Evidence`.
-- Reports `PASS` when `ping` succeeds.
-- Reports `FAIL` when `ping` completes without a successful ICMP response.
-- Reports `ERROR` for other operational or tool failures.
+- Reports `PASS` only when parsed packet loss is `0%`.
+- Reports `FAIL` when parsed packet loss is between `1%` and `100%`, including partial loss even if `ping` exits with status `0`.
+- Reports `ERROR` for operational failures or output that cannot be interpreted reliably.
 
 A missing ICMP response does not prove that a host is offline. ICMP can be filtered or disabled independently of other services.
 
@@ -191,7 +191,7 @@ Run the deterministic smoke suite:
 ./tests/smoke.sh
 ```
 
-The current suite contains 18 tests covering the base CLI, doctor, ping, DNS, and the public exit-code contract. It creates temporary fake `ping` and `dig` executables, prepends them to a test-specific `PATH`, and performs no real diagnostic network traffic.
+The current suite contains 19 tests covering the base CLI, doctor, ping, DNS, and the public exit-code contract. It creates temporary fake `ping` and `dig` executables, prepends them to a test-specific `PATH`, and performs no real diagnostic network traffic.
 
 Temporary files are removed through an exit trap. The suite resolves the repository root from its own location, so it can also run from an external working directory:
 

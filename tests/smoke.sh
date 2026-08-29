@@ -48,6 +48,11 @@ positive)
     printf '3 packets transmitted, 3 packets received, 0%% packet loss\n'
     exit 0
     ;;
+partial)
+    printf 'PING example.test (192.0.2.1): 56 data bytes\n'
+    printf '3 packets transmitted, 2 packets received, 33%% packet loss\n'
+    exit 0
+    ;;
 negative)
     printf 'PING example.test (192.0.2.1): 56 data bytes\n'
     printf '3 packets transmitted, 0 packets received, 100%% packet loss\n'
@@ -210,6 +215,9 @@ assert_output 'doctor missing dependency' 1 'ping    MISSING' 'Result: FAIL'
 
 FAKE_PING_MODE=positive run_cli run ping example.test
 assert_output 'ping positive' 0 'Evidence:' 'Result: PASS'
+
+FAKE_PING_MODE=partial run_cli run ping example.test
+assert_output 'ping partial loss' 3 'Packet loss: 33%' 'Result: FAIL'
 
 FAKE_PING_MODE=negative run_cli run ping example.test
 assert_output 'ping no reply' 3 'Evidence:' 'Result: FAIL'
