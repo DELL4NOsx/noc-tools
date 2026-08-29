@@ -16,9 +16,10 @@ NOC Tools is a small Bash command-line application for network diagnostics. The 
 - Project information through `about`
 - Runtime dependency checks through `doctor`
 - Ping diagnostics for a single target
+- Optional JSON output for ping diagnostics
 - DNS A-record diagnostics for a single domain
 - A development quality gate for maintained shell code
-- A 19-test deterministic CLI smoke suite
+- A 25-test deterministic CLI smoke suite
 
 ## Requirements
 
@@ -49,6 +50,7 @@ Run the CLI from the repository root:
 ./noc.sh about
 ./noc.sh doctor
 ./noc.sh run ping <target>
+./noc.sh run ping <target> --format json
 ./noc.sh run dns <domain>
 ```
 
@@ -66,10 +68,10 @@ NOC Tools is not installed into `PATH`, and the repository does not provide a gl
 ### Ping
 
 ```bash
-./noc.sh run ping <target>
+./noc.sh run ping <target> [--format text|json]
 ```
 
-The command accepts exactly one hostname, IPv4 address, or IPv6 address. Values beginning with `-` are rejected to prevent them from being interpreted as `ping` options.
+The command accepts exactly one hostname, IPv4 address, or IPv6 address. Values beginning with `-` are rejected to prevent them from being interpreted as `ping` options. Text is the default format; `--format` accepts only `text` and `json`.
 
 The diagnostic:
 
@@ -83,6 +85,14 @@ The diagnostic:
 - Reports `ERROR` for operational failures or output that cannot be interpreted reliably.
 
 A missing ICMP response does not prove that a host is offline. ICMP can be filtered or disabled independently of other services.
+
+#### JSON output
+
+`./noc.sh run ping <target> --format json` writes one JSON document to standard output and no additional text. It preserves the same exit-code contract as text output.
+
+The JSON contract uses schema version `1.0` and includes `schema_version`, `tool`, `diagnostic`, `target` (with `value` and `type`), `origin` (with `kind: operator-station`), `status`, `exit_code`, `evidence`, `interpretation`, `limitations`, and ping `metrics`. Metrics include sent and received packets, packet-loss percentage, and `latency_ms` (`min`, `avg`, `max`, and `mdev`) when the system `ping` output provides them; unavailable metrics are `null`.
+
+DNS output remains text-only in this MVP.
 
 ### DNS
 
@@ -191,7 +201,7 @@ Run the deterministic smoke suite:
 ./tests/smoke.sh
 ```
 
-The current suite contains 19 tests covering the base CLI, doctor, ping, DNS, and the public exit-code contract. It creates temporary fake `ping` and `dig` executables, prepends them to a test-specific `PATH`, and performs no real diagnostic network traffic.
+The current suite contains 25 tests covering the base CLI, doctor, ping, DNS, and the public exit-code contract. It creates temporary fake `ping` and `dig` executables, prepends them to a test-specific `PATH`, and performs no real diagnostic network traffic.
 
 Temporary files are removed through an exit trap. The suite resolves the repository root from its own location, so it can also run from an external working directory:
 

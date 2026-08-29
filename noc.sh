@@ -42,7 +42,8 @@ print_help() {
     printf '  version              Show NOC Tools version\n'
     printf '  about                Show project information\n'
     printf '  doctor               Check runtime dependencies\n'
-    printf '  run ping <target>    Run an ICMP diagnostic\n'
+    printf '  run ping <target> [--format text|json]\n'
+    printf '                         Run an ICMP diagnostic\n'
     printf '  run dns <domain>     Run a DNS A-record diagnostic\n'
 }
 
@@ -140,9 +141,18 @@ run)
     fi
 
     if [[ "$2" == "ping" ]]; then
-        if (($# != 3)) || [[ -z "$3" || "$3" == -* ]]; then
-            print_usage_error 'usage: noc.sh run ping <target>.'
+        if (($# != 3 && $# != 5)) || [[ -z "$3" || "$3" == -* ]]; then
+            print_usage_error 'usage: noc.sh run ping <target> [--format text|json].'
             exit 2
+        fi
+
+        ping_format="text"
+        if (($# == 5)); then
+            if [[ "$4" != "--format" || ("$5" != "text" && "$5" != "json") ]]; then
+                print_usage_error 'usage: noc.sh run ping <target> [--format text|json].'
+                exit 2
+            fi
+            ping_format="$5"
         fi
 
         # shellcheck source=modules/ping/module.sh
@@ -156,7 +166,7 @@ run)
             exit 1
         fi
 
-        run_ping_diagnostic "$3"
+        run_ping_diagnostic "$3" "$ping_format"
         exit $?
     fi
 

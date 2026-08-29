@@ -45,17 +45,23 @@ fi
 case "${FAKE_PING_MODE:-positive}" in
 positive)
     printf 'PING example.test (192.0.2.1): 56 data bytes\n'
-    printf '3 packets transmitted, 3 packets received, 0%% packet loss\n'
+    printf '3 packets transmitted, 3 received, 0%% packet loss\n'
+    printf 'rtt min/avg/max/mdev = 1.000/2.000/3.000/0.500 ms\n'
     exit 0
     ;;
 partial)
     printf 'PING example.test (192.0.2.1): 56 data bytes\n'
-    printf '3 packets transmitted, 2 packets received, 33%% packet loss\n'
+    printf '3 packets transmitted, 2 received, 33%% packet loss\n'
+    exit 0
+    ;;
+escaped)
+    printf 'PING "example.test"\\path (192.0.2.1): 56 data bytes\n'
+    printf '3 packets transmitted, 3 received, 0%% packet loss\n'
     exit 0
     ;;
 negative)
     printf 'PING example.test (192.0.2.1): 56 data bytes\n'
-    printf '3 packets transmitted, 0 packets received, 100%% packet loss\n'
+    printf '3 packets transmitted, 0 received, 100%% packet loss\n'
     exit 1
     ;;
 error)
@@ -178,6 +184,42 @@ assert_output() {
     fi
 }
 
+assert_json_output() {
+    local name="$1"
+    local expected_status="$2"
+    local expected_text
+    local matches=0
+    shift 2
+
+    if ((CLI_STATUS != expected_status)) || [[ "$CLI_STDOUT" != \{* || "$CLI_STDOUT" != *\} ]] || [[ -n "$CLI_STDERR" ]]; then
+        matches=1
+    fi
+
+    for expected_text in "$@"; do
+        if [[ "$CLI_STDOUT" != *"$expected_text"* ]]; then
+            matches=1
+        fi
+    done
+
+    if ((matches == 0)); then
+        pass_test "$name"
+    else
+        fail_test "$name" "exit $expected_status, JSON-only stdout containing: $*"
+    fi
+}
+
+assert_json_document() {
+    local name="$1"
+    local expected_status="$2"
+    local expected_document="$3"
+
+    if ((CLI_STATUS == expected_status)) && [[ "$CLI_STDOUT" == "$expected_document" && -z "$CLI_STDERR" ]]; then
+        pass_test "$name"
+    else
+        fail_test "$name" "exit $expected_status and exact valid JSON document"
+    fi
+}
+
 printf 'NOC Tools Smoke Tests\n\n'
 
 run_cli version
@@ -224,6 +266,31 @@ assert_output 'ping no reply' 3 'Evidence:' 'Result: FAIL'
 
 FAKE_PING_MODE=error run_cli run ping example.test
 assert_output 'ping operational error' 1 'Evidence:' 'Result: ERROR'
+
+FAKE_PING_MODE=positive run_cli run ping example.test --format text
+assert_output 'ping explicit text format' 0 'Evidence:' 'Result: PASS'
+
+FAKE_PING_MODE=positive run_cli run ping example.test --format json
+expected_json=$'{\n  "schema_version": "1.0",\n  "tool": "noc-tools",\n  "diagnostic": "ping",\n  "target": {"value": "example.test", "type": "hostname"},\n  "origin": {"kind": "operator-station"},\n  "status": "PASS",\n  "exit_code": 0,\n  "evidence": "PING example.test (192.0.2.1): 56 data bytes\\n3 packets transmitted, 3 received, 0% packet loss\\nrtt min/avg/max/mdev = 1.000/2.000/3.000/0.500 ms",\n  "interpretation": "O alvo respondeu a ICMP.",\n  "limitations": ["A disponibilidade de ICMP, por si só, não confirma a saúde geral do serviço."],\n  "metrics": {\n    "packets_sent": 3,\n    "packets_received": 3,\n    "packet_loss_percent": 0,\n    "latency_ms": {"min": 1.000, "avg": 2.000, "max": 3.000, "mdev": 0.500}\n  }\n}'
+assert_json_document 'ping JSON PASS and valid document' 0 "$expected_json"
+
+FAKE_PING_MODE=partial run_cli run ping example.test --format json
+assert_json_output 'ping JSON partial loss' 3 '"status": "FAIL"' '"exit_code": 3' '"packet_loss_percent": 33'
+
+FAKE_PING_MODE=error run_cli run ping example.test --format json
+assert_json_output 'ping JSON operational error' 1 '"status": "ERROR"' '"exit_code": 1' \
+    '"evidence": "ping: simulated operational error"'
+
+FAKE_PING_MODE=escaped run_cli run ping example.test --format json
+expected_json=$'{\n  "schema_version": "1.0",\n  "tool": "noc-tools",\n  "diagnostic": "ping",\n  "target": {"value": "example.test", "type": "hostname"},\n  "origin": {"kind": "operator-station"},\n  "status": "PASS",\n  "exit_code": 0,\n  "evidence": "PING \\\"example.test\\\"\\\\path (192.0.2.1): 56 data bytes\\n3 packets transmitted, 3 received, 0% packet loss",\n  "interpretation": "O alvo respondeu a ICMP.",\n  "limitations": ["A disponibilidade de ICMP, por si só, não confirma a saúde geral do serviço."],\n  "metrics": {\n    "packets_sent": 3,\n    "packets_received": 3,\n    "packet_loss_percent": 0,\n    "latency_ms": null\n  }\n}'
+assert_json_document 'ping JSON escapes evidence' 0 "$expected_json"
+
+run_cli run ping example.test --format yaml
+if ((CLI_STATUS == 2)) && [[ -z "$CLI_STDOUT" && -n "$CLI_STDERR" ]]; then
+    pass_test 'ping invalid format'
+else
+    fail_test 'ping invalid format' 'exit 2, empty stdout, nonempty stderr'
+fi
 
 PING_MARKER="$TEMP_ROOT/ping-executed"
 FAKE_PING_MARKER="$PING_MARKER" run_cli run ping -c
