@@ -18,8 +18,9 @@ NOC Tools is a small Bash command-line application for network diagnostics. The 
 - Ping diagnostics for a single target
 - Optional JSON output for ping diagnostics
 - DNS A-record diagnostics for a single domain
+- Optional JSON output for DNS diagnostics
 - A development quality gate for maintained shell code
-- A 25-test deterministic CLI smoke suite
+- A 33-test deterministic CLI smoke suite
 
 ## Requirements
 
@@ -52,6 +53,7 @@ Run the CLI from the repository root:
 ./noc.sh run ping <target>
 ./noc.sh run ping <target> --format json
 ./noc.sh run dns <domain>
+./noc.sh run dns <domain> --format json
 ```
 
 Replace angle-bracket placeholders with actual values. The CLI is path-safe and can be invoked from another working directory by using the correct path to the repository script:
@@ -92,15 +94,13 @@ A missing ICMP response does not prove that a host is offline. ICMP can be filte
 
 The JSON contract uses schema version `1.0` and includes `schema_version`, `tool`, `diagnostic`, `target` (with `value` and `type`), `origin` (with `kind: operator-station`), `status`, `exit_code`, `evidence`, `interpretation`, `limitations`, and ping `metrics`. Metrics include sent and received packets, packet-loss percentage, and `latency_ms` (`min`, `avg`, `max`, and `mdev`) when the system `ping` output provides them; unavailable metrics are `null`.
 
-DNS output remains text-only in this MVP.
-
 ### DNS
 
 ```bash
-./noc.sh run dns <domain>
+./noc.sh run dns <domain> [--format text|json]
 ```
 
-The command accepts exactly one domain-like argument. It rejects values beginning with `-`, `+`, or `@` so callers cannot inject `dig` options or resolver selection.
+The command accepts exactly one domain-like argument. It rejects values beginning with `-`, `+`, or `@` so callers cannot inject `dig` options or resolver selection. Text is the default format; `--format` accepts only `text` and `json`.
 
 The diagnostic:
 
@@ -124,6 +124,12 @@ Current classification:
 The current MVP uses the `ANSWER` count to classify a positive A query. It does not inspect individual answer records as an advanced DNS parser would.
 
 Custom resolvers, record-type selection, DNSSEC, EDE, and resolver comparison are not implemented.
+
+#### JSON output
+
+`./noc.sh run dns <domain> --format json` writes one JSON document to standard output and no additional text. It preserves the same exit-code contract as text output.
+
+The JSON contract uses schema version `1.0` and includes `schema_version`, `tool`, `diagnostic`, `target` (with `value` and `type`), `origin` (with `kind: operator-station`), `status`, `exit_code`, `evidence`, `interpretation`, `limitations`, and DNS `metrics`. DNS metrics include `record_type` (`A`), the system-configured resolver when reported by `dig`, DNS protocol status, answer count, and response time in milliseconds when available. Unavailable metrics are `null`; custom resolver selection is not supported.
 
 ## Result Semantics
 
@@ -201,7 +207,7 @@ Run the deterministic smoke suite:
 ./tests/smoke.sh
 ```
 
-The current suite contains 25 tests covering the base CLI, doctor, ping, DNS, and the public exit-code contract. It creates temporary fake `ping` and `dig` executables, prepends them to a test-specific `PATH`, and performs no real diagnostic network traffic.
+The current suite contains 33 tests covering the base CLI, doctor, ping, DNS, and the public exit-code contract. It creates temporary fake `ping` and `dig` executables, prepends them to a test-specific `PATH`, and performs no real diagnostic network traffic.
 
 Temporary files are removed through an exit trap. The suite resolves the repository root from its own location, so it can also run from an external working directory:
 

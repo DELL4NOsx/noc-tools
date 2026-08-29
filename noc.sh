@@ -44,7 +44,8 @@ print_help() {
     printf '  doctor               Check runtime dependencies\n'
     printf '  run ping <target> [--format text|json]\n'
     printf '                         Run an ICMP diagnostic\n'
-    printf '  run dns <domain>     Run a DNS A-record diagnostic\n'
+    printf '  run dns <domain> [--format text|json]\n'
+    printf '                         Run a DNS A-record diagnostic\n'
 }
 
 print_version() {
@@ -171,9 +172,18 @@ run)
     fi
 
     if [[ "$2" == "dns" ]]; then
-        if (($# != 3)) || [[ -z "$3" || "$3" == [-+@]* ]]; then
-            print_usage_error 'usage: noc.sh run dns <domain>.'
+        if (($# != 3 && $# != 5)) || [[ -z "$3" || "$3" == [-+@]* ]]; then
+            print_usage_error 'usage: noc.sh run dns <domain> [--format text|json].'
             exit 2
+        fi
+
+        dns_format="text"
+        if (($# == 5)); then
+            if [[ "$4" != "--format" || ("$5" != "text" && "$5" != "json") ]]; then
+                print_usage_error 'usage: noc.sh run dns <domain> [--format text|json].'
+                exit 2
+            fi
+            dns_format="$5"
         fi
 
         # shellcheck source=modules/dns/module.sh
@@ -187,7 +197,7 @@ run)
             exit 1
         fi
 
-        run_dns_diagnostic "$3"
+        run_dns_diagnostic "$3" "$dns_format"
         exit $?
     fi
 

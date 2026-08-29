@@ -82,21 +82,29 @@ case "${FAKE_DIG_MODE:-positive}" in
 positive)
     printf '%s\n' ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1'
     printf '%s\n' ';; flags: qr rd ra; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 1'
+    printf '%s\n' ';; Query time: 12 msec'
+    printf '%s\n' ';; SERVER: 192.0.2.53#53(192.0.2.53) (UDP)'
     exit 0
     ;;
 nxdomain)
     printf '%s\n' ';; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 1'
     printf '%s\n' ';; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1'
+    printf '%s\n' ';; Query time: 9 msec'
+    printf '%s\n' ';; SERVER: 192.0.2.53#53(192.0.2.53) (UDP)'
     exit 0
     ;;
 noanswer)
     printf '%s\n' ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1'
     printf '%s\n' ';; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1'
+    printf '%s\n' ';; Query time: 7 msec'
+    printf '%s\n' ';; SERVER: 192.0.2.53#53(192.0.2.53) (UDP)'
     exit 0
     ;;
 servfail)
     printf '%s\n' ';; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 1'
     printf '%s\n' ';; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1'
+    printf '%s\n' ';; Query time: 4 msec'
+    printf '%s\n' ';; SERVER: 192.0.2.53#53(192.0.2.53) (UDP)'
     exit 0
     ;;
 error)
@@ -317,6 +325,42 @@ assert_output 'dns operational error' 1 'Evidence:' 'Result: ERROR'
 
 FAKE_DIG_MODE=unparseable run_cli run dns example.com
 assert_output 'dns unparseable output' 1 'Evidence:' 'Result: ERROR'
+
+FAKE_DIG_MODE=positive run_cli run dns example.com --format text
+assert_output 'dns explicit text format' 0 'Evidence:' 'Result: PASS'
+
+FAKE_DIG_MODE=positive run_cli run dns example.com --format json
+assert_json_output 'dns JSON PASS and contract' 0 \
+    '"schema_version": "1.0"' '"tool": "noc-tools"' '"diagnostic": "dns"' \
+    '"target": {"value": "example.com", "type": "domain"}' \
+    '"origin": {"kind": "operator-station"}' '"status": "PASS"' '"exit_code": 0' \
+    '"record_type": "A"' '"resolver": "192.0.2.53#53(192.0.2.53)"' \
+    '"dns_status": "NOERROR"' '"answer_count": 2' '"response_time_ms": 12'
+
+FAKE_DIG_MODE=noanswer run_cli run dns example.com --format json
+assert_json_output 'dns JSON no answer' 3 '"status": "FAIL"' '"exit_code": 3' \
+    '"dns_status": "NOERROR"' '"answer_count": 0'
+
+FAKE_DIG_MODE=nxdomain run_cli run dns nonexistent.example --format json
+assert_json_output 'dns JSON NXDOMAIN' 3 '"status": "FAIL"' '"dns_status": "NXDOMAIN"' '"answer_count": 0'
+
+FAKE_DIG_MODE=servfail run_cli run dns example.com --format json
+assert_json_output 'dns JSON SERVFAIL' 3 '"status": "FAIL"' '"dns_status": "SERVFAIL"' '"answer_count": 0'
+
+FAKE_DIG_MODE=error run_cli run dns example.com --format json
+assert_json_output 'dns JSON operational error' 1 '"status": "ERROR"' '"exit_code": 1' \
+    '"evidence": "dig: simulated operational error"' '"dns_status": null'
+
+FAKE_DIG_MODE=unparseable run_cli run dns example.com --format json
+assert_json_output 'dns JSON unparseable output' 1 '"status": "ERROR"' '"exit_code": 1' \
+    '"evidence": "simulated unparseable dig output"'
+
+run_cli run dns example.com --format yaml
+if ((CLI_STATUS == 2)) && [[ -z "$CLI_STDOUT" && -n "$CLI_STDERR" ]]; then
+    pass_test 'dns invalid format'
+else
+    fail_test 'dns invalid format' 'exit 2, empty stdout, nonempty stderr'
+fi
 
 run_cli run dns +short
 if ((CLI_STATUS == 2)) && [[ -n "$CLI_STDERR" ]]; then
