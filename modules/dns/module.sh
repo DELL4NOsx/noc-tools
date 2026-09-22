@@ -74,7 +74,7 @@ print_dns_json() {
     printf '  "diagnostic": "dns",\n'
     printf '  "target": {"value": "'
     dns_json_escape "$domain"
-    printf '", "type": "domain"},\n'
+    printf '", "type": "%s"},\n' "$dns_target_type"
     printf '  "origin": {"kind": "operator-station"},\n'
     printf '  "status": "%s",\n' "$status"
     printf '  "exit_code": %s,\n' "$exit_code"
@@ -88,7 +88,7 @@ print_dns_json() {
     dns_json_escape "$limitation"
     printf '"],\n'
     printf '  "metrics": {\n'
-    printf '    "record_type": "A",\n'
+    printf '    "record_type": "%s",\n' "$dns_record_type"
     printf '    "resolver": '
     print_dns_json_string_or_null "$resolver"
     printf ',\n    "dns_status": '
@@ -103,12 +103,27 @@ print_dns_json() {
 run_dns_diagnostic() {
     local domain="$1"
     local format="${2:-text}"
+    local dns_target_type=domain
+    local dns_record_type=A
+    local detected_ip_type=""
     local dig_output
     local dig_status
     local dns_status=""
+    local nxdomain_interpretation="O resolvedor DNS informa que o domínio consultado não existe."
     local answer_count=""
     local resolver=""
     local response_time_ms=""
+    local -a dig_args=(+time=2 +tries=1)
+
+    detected_ip_type="$(python3 -c 'import ipaddress,sys; address=ipaddress.ip_address(sys.argv[1]); print("ipv4" if address.version == 4 else "ipv6")' "$domain" 2>/dev/null)"
+    if [[ -n "$detected_ip_type" ]]; then
+        dns_target_type="$detected_ip_type"
+        dns_record_type=PTR
+        dig_args+=(-x "$domain")
+        nxdomain_interpretation="Nenhum nome reverso (registro PTR) foi encontrado para este IP."
+    else
+        dig_args+=("$domain" A)
+    fi
 
     if ! command -v dig >/dev/null 2>&1; then
         if [[ "$format" == "json" ]]; then
@@ -122,13 +137,18 @@ run_dns_diagnostic() {
         return 1
     fi
 
-    dig_output="$(LC_ALL=C dig +time=2 +tries=1 "$domain" A 2>&1)"
+    dig_output="$(LC_ALL=C dig "${dig_args[@]}" 2>&1)"
     dig_status=$?
 
     if [[ "$format" == "text" ]]; then
         printf 'NOC Tools DNS Diagnostic\n\n'
-        printf 'Domain: %s\n' "$domain"
-        printf 'Record type: A\n\n'
+        if [[ "$dns_record_type" == PTR ]]; then
+            printf 'IP address: %s\n' "$domain"
+            printf 'Query type: PTR (reverse lookup)\n\n'
+        else
+            printf 'Domain: %s\n' "$domain"
+            printf 'Query type: A\n\n'
+        fi
         printf 'Evidence:\n%s\n' "$dig_output"
     fi
 
@@ -189,15 +209,19 @@ run_dns_diagnostic() {
     if [[ "$dns_status" == "NOERROR" ]] && ((answer_count > 0)); then
         if [[ "$format" == "json" ]]; then
             print_dns_json "$domain" "PASS" 0 "$dig_output" \
-                "A consulta DNS foi concluída com sucesso e retornou um registro A." \
-                "O resultado reflete apenas a consulta A usando o resolvedor configurado no sistema." \
+                "A consulta DNS foi concluída com sucesso e retornou uma resposta do tipo $dns_record_type." \
+                "O resultado reflete uma consulta $dns_record_type usando o resolvedor configurado no sistema." \
                 "$resolver" "$dns_status" "$answer_count" "$response_time_ms"
         else
             printf '\nDNS status: %s\n' "$dns_status"
             printf 'Answers: %s\n' "$answer_count"
             printf '\nResult: PASS\n\n'
             printf 'Interpretation:\n'
-            printf 'The DNS query completed successfully and returned an A record.\n'
+            if [[ "$dns_record_type" == PTR ]]; then
+                printf 'The reverse DNS query returned a PTR record for this IP address.\n'
+            else
+                printf 'The DNS query completed successfully and returned an A record.\n'
+            fi
         fi
         return 0
     fi
@@ -205,16 +229,20 @@ run_dns_diagnostic() {
     if [[ "$dns_status" == "NOERROR" ]]; then
         if [[ "$format" == "json" ]]; then
             print_dns_json "$domain" "FAIL" 3 "$dig_output" \
-                "A consulta DNS foi concluída com sucesso, mas não retornou um registro A." \
-                "O domínio pode existir sem um registro A." \
+                "A consulta DNS foi concluída, mas não retornou uma resposta do tipo $dns_record_type." \
+                "O nome pode existir sem um registro $dns_record_type publicado." \
                 "$resolver" "$dns_status" "$answer_count" "$response_time_ms"
         else
             printf '\nDNS status: %s\n' "$dns_status"
             printf 'Answers: %s\n' "$answer_count"
             printf '\nResult: FAIL\n\n'
             printf 'Interpretation:\n'
-            printf 'The DNS query completed successfully, but no A record was returned.\n'
-            printf 'The domain may exist without an A record.\n'
+            if [[ "$dns_record_type" == PTR ]]; then
+                printf 'The IP address has no PTR record published in reverse DNS.\n'
+            else
+                printf 'The DNS query completed successfully, but no A record was returned.\n'
+                printf 'The domain may exist without an A record.\n'
+            fi
         fi
         return 3
     fi
@@ -222,7 +250,7 @@ run_dns_diagnostic() {
     if [[ "$dns_status" == "NXDOMAIN" ]]; then
         if [[ "$format" == "json" ]]; then
             print_dns_json "$domain" "FAIL" 3 "$dig_output" \
-                "O resolvedor DNS informa que o domínio consultado não existe." \
+                "$nxdomain_interpretation" \
                 "O resultado depende do resolvedor configurado no sistema." \
                 "$resolver" "$dns_status" "$answer_count" "$response_time_ms"
         else
@@ -230,7 +258,11 @@ run_dns_diagnostic() {
             printf 'Answers: %s\n' "$answer_count"
             printf '\nResult: FAIL\n\n'
             printf 'Interpretation:\n'
-            printf 'The DNS resolver reports that the queried domain does not exist.\n'
+            if [[ "$dns_record_type" == PTR ]]; then
+                printf 'No reverse DNS name (PTR record) is published for this IP address.\n'
+            else
+                printf 'The DNS resolver reports that the queried domain does not exist.\n'
+            fi
         fi
         return 3
     fi
