@@ -42,11 +42,12 @@ PY
 }
 
 record_test_result() {
-    local test_type="$1" destination="$2" status="$3" raw_result="$4" duration_ms="${5:-}" format="${6:-text}" started_at="${7:-}" finished_at="${8:-}"
+    local test_type="$1" destination="$2" status="$3" raw_result="$4" duration_ms="${5:-}" format="${6:-text}" started_at="${7:-}" finished_at="${8:-}" packet_count="${9:-3}"
     export NOC_RECORD_TYPE="$test_type" NOC_RECORD_DESTINATION="$destination"
     export NOC_RECORD_STATUS="$status" NOC_RECORD_RAW="$raw_result"
     export NOC_RECORD_DURATION="$duration_ms"
     export NOC_RECORD_FORMAT="$format"
+    export NOC_RECORD_PACKET_COUNT="$packet_count"
     export NOC_RECORD_STARTED="$started_at" NOC_RECORD_FINISHED="$finished_at"
     python3 - "$PROJECT_ROOT/lib/test_repository.py" "$NOC_DATABASE" <<'PY'
 import json
@@ -66,7 +67,7 @@ payload = {
     "finished_at": os.environ.get("NOC_RECORD_FINISHED") or None,
 }
 if payload["test_type"] == "ping":
-    payload["parameters"].update({"packet_count": 3, "per_packet_timeout_seconds": 2})
+    payload["parameters"].update({"packet_count": int(os.environ["NOC_RECORD_PACKET_COUNT"]), "per_packet_timeout_seconds": 2})
 elif payload["test_type"] == "dns":
     import ipaddress
     try:
@@ -78,7 +79,7 @@ elif payload["test_type"] == "dns":
 elif payload["test_type"] == "route":
     import re
     tool = re.search(r"Diagnóstico de rota \(([^)]+)\)", payload["raw_result"])
-    payload["parameters"].update({"max_hops": 12, "tool": tool.group(1) if tool else None})
+    payload["parameters"].update({"max_hops": 30, "tool": tool.group(1) if tool else None})
 elif payload["test_type"] == "ip":
     payload["parameters"].update({"public_lookup": "Consulta de IP público ignorada" not in payload["raw_result"]})
 try:

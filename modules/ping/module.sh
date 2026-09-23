@@ -117,6 +117,7 @@ print_ping_json() {
 run_ping_diagnostic() {
     local target="$1"
     local format="${2:-text}"
+    local packet_count="${3:-3}"
     local ping_output
     local ping_status
     local packet_loss
@@ -145,13 +146,13 @@ run_ping_diagnostic() {
         return 1
     fi
 
-    ping_output="$(LC_ALL=C ping -c 3 -W 2 "$target" 2>&1)"
+    ping_output="$(LC_ALL=C ping -c "$packet_count" -W 2 "$target" 2>&1)"
     ping_status=$?
 
     if [[ "$format" == "text" ]]; then
         printf 'Diagnóstico de ping — NOC Tools\n\n'
         printf 'Destino: %s\n' "$target"
-        printf 'Pacotes: 3\n\n'
+        printf 'Pacotes: %s\n\n' "$packet_count"
         printf 'Evidências:\n%s\n' "$ping_output"
     fi
 

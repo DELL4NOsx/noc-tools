@@ -5,11 +5,11 @@ run_route_diagnostic() {
 
     if command -v traceroute >/dev/null 2>&1; then
         tool=traceroute
-        output="$(LC_ALL=C traceroute -n -m 12 -w 1 -q 1 "$target" 2>&1)"
+        output="$(LC_ALL=C traceroute -n -m 30 -w 1 -q 1 "$target" 2>&1)"
         status=$?
     elif command -v tracepath >/dev/null 2>&1; then
         tool=tracepath
-        output="$(LC_ALL=C tracepath -n -m 12 "$target" 2>&1)"
+        output="$(LC_ALL=C tracepath -n -m 30 "$target" 2>&1)"
         status=$?
     else
         printf 'ERROR: o diagnóstico de rota requer traceroute ou tracepath.\n'

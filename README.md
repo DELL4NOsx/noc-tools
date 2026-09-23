@@ -17,6 +17,7 @@ O NOC Tools é uma CLI open source, read-only e Linux-first para executar diagn�
 - DNS A para domínio e PTR reverso para endereço IP.
 - Rota/traceroute usando `traceroute` ou `tracepath`.
 - Endereços locais e consulta opcional separada de IP público IPv4/IPv6.
+- Monitor ao vivo de RX/TX por interface, com seleção de interface e histórico gráfico curto.
 - Menu interativo, além dos comandos diretos.
 - Salvamento opcional em SQLite, consulta e comparação do histórico.
 - Exportação/importação JSON para levar o histórico a outro computador.
@@ -32,7 +33,7 @@ Runtime: Bash, Python 3 com SQLite, `ping`, `dig`, `ip` (iproute2) e `traceroute
 
 ## Uso rápido
 
-Execute da pasta do projeto. Sem argumentos, a CLI abre o menu interativo em um terminal:
+Execute da pasta do projeto. Sem argumentos, abre a interface de tela cheia no terminal quando o Python possui suporte a `curses`; navegue com ↑/↓ e pressione Enter. Se esse suporte não estiver disponível, o NOC Tools usa o menu textual compatível. Os campos de destino aparecem no painel principal; resultados também são exibidos ali, sem sair para o terminal. Para ping, DNS, rota e IP, a interface pergunta se deseja salvar antes de executar. O monitor usa sua tela ao vivo e retorna ao menu quando você sai.
 
 ```bash
 ./noc.sh
@@ -42,12 +43,15 @@ Comandos diretos:
 
 ```bash
 ./noc.sh ping <IP-ou-host>
+./noc.sh ping <IP-ou-host> --count 10
 ./noc.sh ping <IP-ou-host> --save
 ./noc.sh ping <IP-ou-host> --format json
 ./noc.sh dns <domínio-ou-IP>
 ./noc.sh route <IP-ou-host> --save
 ./noc.sh ip
 ./noc.sh ip --no-public
+./noc.sh monitor
+./noc.sh monitor wlp44s0
 ./noc.sh test list
 ./noc.sh test show <id>
 ./noc.sh test compare <id1> <id2>
@@ -63,7 +67,7 @@ O banco fica em `${XDG_DATA_HOME:-~/.local/share}/noc-tools/tests.db`. Defina `N
 
 ### Ping
 
-Envia três solicitações ICMP com espera limitada. `PASS` significa 0% de perda; perda entre 1% e 100% é `FAIL`; falha de execução ou saída impossível de interpretar é `ERROR`. O resultado local só descreve o caminho a partir da estação do operador: não substitui teste originado em PE ou outro equipamento. ICMP sem resposta, sozinho, não prova que o host esteja offline.
+`ping` envia três solicitações ICMP por padrão. Use `--count N` (ou `-c N`) para escolher de 1 a 100 pacotes; a TUI também pergunta a quantidade, com 3 como padrão. `PASS` significa 0% de perda; perda entre 1% e 100% é `FAIL`; falha de execução ou saída impossível de interpretar é `ERROR`. O número selecionado é guardado nos parâmetros do teste salvo. O resultado local só descreve o caminho a partir da estação do operador: não substitui teste originado em PE ou outro equipamento. ICMP sem resposta, sozinho, não prova que o host esteja offline.
 
 ### DNS
 
@@ -71,7 +75,11 @@ Domínio consulta A; IPv4/IPv6 consulta PTR. Usa o resolvedor configurado no sis
 
 ### Rota
 
-Usa `traceroute` ou `tracepath`, com limite de 12 saltos, sem alterar rotas. Saltos sem resposta podem coexistir com saltos posteriores que respondem; uma estrela intermediária isolada não prova falha de encaminhamento.
+Usa `traceroute` ou `tracepath`, com limite padrão de 30 saltos, sem alterar rotas. Saltos sem resposta podem coexistir com saltos posteriores que respondem; uma estrela intermediária isolada não prova falha de encaminhamento.
+
+### Monitor de tráfego
+
+`monitor` lê os contadores RX/TX e de pacotes da interface em `/sys/class/net`, atualizando as taxas a cada segundo. Sem argumento, prioriza a interface da rota padrão IPv4/IPv6; setas esquerda/direita permitem trocar de interface. Espaço pausa/retoma e `q` encerra. A leitura é local, somente leitura, não exige root, não envia probes, não salva tráfego e não captura nem decodifica pacotes. Os totais são os contadores cumulativos informados pelo sistema desde a ativação/reset da interface. Isso não equivale a captura Wireshark e não mostra o tráfego privado de outros dispositivos que a interface não recebe.
 
 ### IP local e público
 

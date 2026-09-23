@@ -44,13 +44,14 @@ print_help() {
     printf '  version              Exibir a versão do NOC Tools\n'
     printf '  about                Exibir informações do projeto\n'
     printf '  doctor               Verificar dependências\n'
+    printf '  monitor [interface]  Monitorar tráfego RX/TX em tempo real\n'
     printf '  ip [--no-public] [--save]  Exibir informações de IP locais e públicos\n'
-    printf '  ping <destino> [--save] [--format text|json]\n'
+    printf '  ping <destino> [--count N] [--save] [--format text|json]\n'
     printf '                         Executar um diagnóstico ICMP\n'
     printf '  dns <domínio-ou-IP> [--save] [--format text|json]\n'
     printf '                         Consultar registro A ou PTR reverso para um IP\n'
     printf '  route <destino> [--save]  Rastrear o caminho de rede\n'
-    printf '  run ping <destino> [--format text|json] [--save]\n'
+    printf '  run ping <destino> [--count N] [--format text|json] [--save]\n'
     printf '                         Executar um diagnóstico ICMP\n'
     printf '  run dns <domínio-ou-IP> [--format text|json] [--save]\n'
     printf '                         Executar um diagnóstico DNS de registro A\n'
@@ -146,19 +147,49 @@ ask_to_save() {
 
 interactive_menu() {
     local choice target test_id first_id second_id backup_file
+    local cyan='' blue='' orange='' red='' muted='' reset=''
+
+    if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+        cyan=$'\033[1;36m'
+        blue=$'\033[1;34m'
+        orange=$'\033[1;33m'
+        red=$'\033[1;31m'
+        muted=$'\033[2m'
+        reset=$'\033[0m'
+    fi
+
+    menu_pause() {
+        printf '\n'
+        read -r -p 'Pressione Enter para voltar ao menu...' _ || true
+    }
+
+    menu_run() {
+        "$SCRIPT_DIR/noc.sh" "$@"
+        menu_pause
+    }
 
     while true; do
-        printf '\nNOC Tools — Menu\n\n'
-        printf '1) Teste de ping\n'
-        printf '2) Teste DNS\n'
-        printf '3) Rota\n'
-        printf '4) Ver IPs desta máquina\n'
-        printf '5) Consultar histórico\n'
-        printf '6) Mostrar teste\n'
-        printf '7) Comparar testes\n'
-        printf '8) Exportar backup\n'
-        printf '9) Importar backup\n'
-        printf '0) Sair\n\n'
+        if [[ -t 1 && "${TERM:-dumb}" != dumb ]]; then
+            printf '\033[2J\033[H'
+        fi
+        printf '%s╭────────────────────────────────────────────────────────────╮%s\n' "$cyan" "$reset"
+        printf '%s│  🐧 NOC TOOLS%s                                               %s│%s\n' \
+            "$cyan" "$reset" "$cyan" "$reset"
+        printf '%s│  %sDiagnóstico de rede · portátil · somente leitura%s           %s│%s\n' \
+            "$cyan" "$muted" "$reset" "$cyan" "$reset"
+        printf '%s╰────────────────────────────────────────────────────────────╯%s\n' "$cyan" "$reset"
+        printf '\n%s┌─ EXECUTAR TESTE ──────────────────────────────────────────┐%s\n' "$muted" "$reset"
+        printf '  %s[1]%s Ping       %s[2]%s DNS        %s[3]%s Rota       %s[4]%s IP local\n' \
+            "$blue" "$reset" "$blue" "$reset" "$blue" "$reset" "$blue" "$reset"
+        printf '  %s[12]%s Monitorar tráfego RX/TX\n' "$blue" "$reset"
+        printf '%s└───────────────────────────────────────────────────────────┘%s\n' "$muted" "$reset"
+        printf '\n%s┌─ HISTÓRICO E BACKUP ───────────────────────────────────────┐%s\n' "$muted" "$reset"
+        printf '  %s[5]%s Listar    %s[6]%s Detalhes    %s[7]%s Comparar    %s[8]%s Exportar\n' \
+            "$cyan" "$reset" "$cyan" "$reset" "$cyan" "$reset" "$cyan" "$reset"
+        printf '  %s[9]%s Importar backup\n' "$cyan" "$reset"
+        printf '%s└───────────────────────────────────────────────────────────┘%s\n' "$muted" "$reset"
+        printf '\n%s[10]%s Verificar dependências   %s[11]%s Sobre e versão   %s[0]%s Sair\n\n' \
+            "$orange" "$reset" "$orange" "$reset" "$red" "$reset"
         read -e -r -p 'Escolha: ' choice || return 0
 
         case "$choice" in
@@ -173,25 +204,28 @@ interactive_menu() {
                 continue
             fi
             case "$choice" in
-            1) "$SCRIPT_DIR/noc.sh" ping "$target" --prompt-save ;;
-            2) "$SCRIPT_DIR/noc.sh" dns "$target" --prompt-save ;;
-            3) "$SCRIPT_DIR/noc.sh" route "$target" --prompt-save ;;
+            1) menu_run ping "$target" --prompt-save ;;
+            2) menu_run dns "$target" --prompt-save ;;
+            3) menu_run route "$target" --prompt-save ;;
             esac
             ;;
         4)
-            "$SCRIPT_DIR/noc.sh" ip --prompt-save
+            menu_run ip --prompt-save
+            ;;
+        12)
+            menu_run monitor
             ;;
         5)
-            "$SCRIPT_DIR/noc.sh" test list
+            menu_run test list
             ;;
         6)
             read -e -r -p 'ID do teste: ' test_id || return 0
-            "$SCRIPT_DIR/noc.sh" test show "$test_id"
+            menu_run test show "$test_id"
             ;;
         7)
             read -e -r -p 'Primeiro ID: ' first_id || return 0
             read -e -r -p 'Segundo ID: ' second_id || return 0
-            "$SCRIPT_DIR/noc.sh" test compare "$first_id" "$second_id"
+            menu_run test compare "$first_id" "$second_id"
             ;;
         8 | 9)
             read -e -r -p 'Caminho do arquivo: ' backup_file || return 0
@@ -200,18 +234,32 @@ interactive_menu() {
                 continue
             fi
             if [[ "$choice" == 8 ]]; then
-                "$SCRIPT_DIR/noc.sh" backup export "$backup_file"
+                menu_run backup export "$backup_file"
             else
-                "$SCRIPT_DIR/noc.sh" backup import "$backup_file"
+                menu_run backup import "$backup_file"
             fi
             ;;
+        10)
+            menu_run doctor
+            ;;
+        11)
+            menu_run about
+            ;;
         0) return 0 ;;
-        *) printf 'Opção inválida. Escolha um número do menu.\n' ;;
+        *)
+            printf 'Opção inválida. Escolha um número do menu.\n'
+            menu_pause
+            ;;
         esac
     done
 }
 
 if { (($# == 0)) || [[ "${1:-}" == --menu ]]; } && [[ -t 0 && -t 1 ]]; then
+    if python3 -c 'import curses' >/dev/null 2>&1; then
+        if python3 "$SCRIPT_DIR/lib/tui.py" "$SCRIPT_DIR/noc.sh"; then
+            exit 0
+        fi
+    fi
     interactive_menu
     exit $?
 fi
@@ -301,6 +349,15 @@ doctor)
     fi
     print_doctor || exit 1
     ;;
+monitor)
+    if (($# > 2)); then
+        print_usage_error 'uso: noc.sh monitor [interface].'
+        exit 2
+    fi
+    shift
+    python3 "$SCRIPT_DIR/lib/traffic_monitor.py" "$@"
+    exit $?
+    ;;
 test)
     case "${2:-}" in
     list)
@@ -382,6 +439,7 @@ run)
         target="$3"
 
         ping_format="text"
+        ping_count=3
         save_result=0
         prompt_save=0
         shift 3
@@ -395,16 +453,24 @@ run)
                 prompt_save=1
                 shift
                 ;;
+            --count | -c)
+                if (($# < 2)) || [[ ! "$2" =~ ^[0-9]{1,3}$ ]] || ((10#$2 < 1 || 10#$2 > 100)); then
+                    print_usage_error 'a quantidade de pacotes deve ser um número entre 1 e 100.'
+                    exit 2
+                fi
+                ping_count=$((10#$2))
+                shift 2
+                ;;
             --format)
                 if (($# < 2)) || [[ "$2" != text && "$2" != json ]]; then
-                    print_usage_error 'uso: noc.sh ping <destino> [--format text|json] [--save].'
+                    print_usage_error 'uso: noc.sh ping <destino> [--count N] [--format text|json] [--save].'
                     exit 2
                 fi
                 ping_format="$2"
                 shift 2
                 ;;
             *)
-                print_usage_error 'uso: noc.sh ping <destino> [--format text|json] [--save].'
+                print_usage_error 'uso: noc.sh ping <destino> [--count N] [--format text|json] [--save].'
                 exit 2
                 ;;
             esac
@@ -423,7 +489,7 @@ run)
 
         ping_started_at=$(local_timestamp)
         ping_started=$(monotonic_milliseconds)
-        ping_output="$(run_ping_diagnostic "$target" "$ping_format")"
+        ping_output="$(run_ping_diagnostic "$target" "$ping_format" "$ping_count")"
         ping_status=$?
         ping_finished=$(monotonic_milliseconds)
         ping_finished_at=$(local_timestamp)
@@ -433,7 +499,7 @@ run)
         [[ $ping_status == 0 ]] && ping_result=PASS
         [[ $ping_status == 3 ]] && ping_result=FAIL
         if ((save_result)); then
-            saved_id=$(record_test_result ping "$target" "$ping_result" "$ping_output" "$((ping_finished - ping_started))" "$ping_format" "$ping_started_at" "$ping_finished_at") || exit 1
+            saved_id=$(record_test_result ping "$target" "$ping_result" "$ping_output" "$((ping_finished - ping_started))" "$ping_format" "$ping_started_at" "$ping_finished_at" "$ping_count") || exit 1
             if [[ "$ping_format" == json ]]; then
                 printf 'Teste salvo com ID: %s\n' "$saved_id" >&2
             else

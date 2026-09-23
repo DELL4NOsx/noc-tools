@@ -38,6 +38,16 @@ mkdir -p "$FAKE_BIN" "$DOCTOR_MISSING_BIN"
 cat >"$FAKE_BIN/ping" <<'EOF'
 #!/usr/bin/env bash
 
+packets_requested=3
+while (($#)); do
+    if [[ "$1" == -c && $# -ge 2 ]]; then
+        packets_requested="$2"
+        shift 2
+    else
+        shift
+    fi
+done
+
 if [[ -n "${FAKE_PING_MARKER:-}" ]]; then
     printf 'executed\n' >"$FAKE_PING_MARKER"
 fi
@@ -45,7 +55,7 @@ fi
 case "${FAKE_PING_MODE:-positive}" in
 positive)
     printf 'PING example.test (192.0.2.1): 56 data bytes\n'
-    printf '3 packets transmitted, 3 received, 0%% packet loss\n'
+    printf '%s packets transmitted, %s received, 0%% packet loss\n' "$packets_requested" "$packets_requested"
     printf 'rtt min/avg/max/mdev = 1.000/2.000/3.000/0.500 ms\n'
     exit 0
     ;;
@@ -129,7 +139,11 @@ EOF
 
 cat >"$FAKE_BIN/traceroute" <<'EOF'
 #!/usr/bin/env bash
-printf 'traceroute to example.test (192.0.2.1), 12 hops max\n'
+if [[ " $* " != *' -m 30 '* ]]; then
+    printf 'expected traceroute maximum of 30 hops\n' >&2
+    exit 9
+fi
+printf 'traceroute to example.test (192.0.2.1), 30 hops max\n'
 printf ' 1  192.0.2.254  1.000 ms\n'
 printf ' 2  *\n'
 if [[ "${FAKE_TRACE_ROUTE_MODE:-reached}" == reached ]]; then
@@ -313,6 +327,16 @@ assert_output 'doctor missing dependency' 1 'ping    AUSENTE' 'Resultado: FAIL'
 
 FAKE_PING_MODE=positive run_cli run ping example.test
 assert_output 'ping positive' 0 'Evidências:' 'Resultado: PASS'
+
+FAKE_PING_MODE=positive run_cli ping example.test --count 7
+assert_output 'ping custom packet count' 0 'Pacotes: 7' '7 packets transmitted, 7 received' 'Resultado: PASS'
+
+run_cli ping example.test --count 0
+if ((CLI_STATUS == 2)) && [[ "$CLI_STDERR" == *'entre 1 e 100'* ]]; then
+    pass_test 'ping rejects packet counts outside the supported range'
+else
+    fail_test 'ping rejects packet counts outside the supported range' 'exit 2 and a clear count range message'
+fi
 
 FAKE_PING_MODE=partial run_cli run ping example.test
 assert_output 'ping partial loss' 3 'Perda de pacotes: 33%' 'Resultado: FAIL'
@@ -509,6 +533,9 @@ assert_output 'backup history restored' 0 'example.test' 'example.com'
 run_cli route example.test --save
 assert_output 'route diagnostic and save' 0 'Diagnóstico de rota (traceroute)' 'Resultado: PASS' 'Teste salvo com ID: 3'
 
+run_cli test show 3
+assert_output 'route history retains 30-hop limit' 0 '"max_hops": 30'
+
 FAKE_TRACE_ROUTE_MODE=no-destination run_cli route example.test
 assert_output 'route with responding intermediate but missing destination' 3 \
     'Resultado: FAIL' 'o destino não foi observado na rota' 'não identifica, por si só'
@@ -541,6 +568,27 @@ assert_output 'JSON metrics retained in history' 0 '"packet_loss_percent": 0' '"
 
 run_cli ip --save
 assert_output 'IP information can be saved' 0 'Teste salvo com ID: 6'
+
+FAKE_PING_MODE=positive run_cli ping example.test --count 7 --save
+assert_output 'custom ping count is saved in history' 0 'Pacotes: 7' 'Teste salvo com ID: 7'
+
+run_cli test show 7
+assert_output 'stored ping parameters retain selected count' 0 '"packet_count": 7'
+
+run_cli monitor
+if ((CLI_STATUS == 2)) && [[ "$CLI_STDERR" == *'terminal interativo'* ]]; then
+    pass_test 'traffic monitor explains interactive-terminal requirement'
+else
+    fail_test 'traffic monitor explains interactive-terminal requirement' 'exit 2 and a clear interactive-terminal message'
+fi
+
+if PYTHONDONTWRITEBYTECODE=1 python3 "$TEST_SCRIPT_DIR/test_traffic_monitor.py"; then
+    pass_test 'traffic monitor counter/parser unit tests'
+else
+    tests=$((tests + 1))
+    failed=$((failed + 1))
+    printf '[FAIL] traffic monitor counter/parser unit tests\n'
+fi
 
 printf '\nTests: %s\n' "$tests"
 printf 'Passed: %s\n' "$passed"
