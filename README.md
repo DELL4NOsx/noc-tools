@@ -1,78 +1,53 @@
 # NOC Tools
 
-NOC Tools is a portable Linux command-line application for network diagnostics. It runs ping, DNS A-record, and route-trace checks, with optional SQLite history and transferable backups.
+O NOC Tools é uma CLI open source, read-only e Linux-first para executar diagnósticos de rede, apresentar evidências e, quando o operador desejar, manter histórico local transferível.
 
-## Status
+## Estado do projeto
 
-- Version: `0.1.0-dev`
-- State: early-development MVP; not production-ready
-- Platform: Linux/Bash-first
-- Scope: CLI-first MVP with three read-only diagnostics
+- Versão: `0.1.0-dev`
+- Estado: MVP em desenvolvimento; ainda não recomendado como ferramenta de produção crítica.
+- Interface: CLI primeiro; interface gráfica fica para depois.
+- Fluxo: coletar → validar → armazenar opcionalmente → comparar → apresentar.
+- Destinos: sempre informados pelo operador; nenhum IP é predefinido.
+- Segurança: não configura equipamentos nem altera rotas, BGP ou serviços.
 
-## Current Features
+## Funcionalidades
 
-- CLI help, including `--help` and `-h` aliases
-- Version output, including `--version` and `-v` aliases
-- Project information through `about`
-- Runtime dependency checks through `doctor`
-- Ping diagnostics for a single target
-- Optional JSON output for ping diagnostics
-- DNS A-record diagnostics for domains and reverse PTR lookups for IP addresses
-- Optional JSON output for DNS diagnostics
-- Route diagnostics through `traceroute` or `tracepath`
-- Local IPv4/IPv6 addresses and optional public IP lookup
-- Optional result storage with `--save`
-- SQLite test history, lookup, and comparison
-- JSON backup export/import for moving history between computers
-- A development quality gate for maintained shell code
-- A deterministic CLI smoke suite covering 51 cases
+- Ping ICMP com interpretação de perda parcial e métricas de latência.
+- DNS A para domínio e PTR reverso para endereço IP.
+- Rota/traceroute usando `traceroute` ou `tracepath`.
+- Endereços locais e consulta opcional separada de IP público IPv4/IPv6.
+- Menu interativo, além dos comandos diretos.
+- Salvamento opcional em SQLite, consulta e comparação do histórico.
+- Exportação/importação JSON para levar o histórico a outro computador.
+- Verificação de dependências e suíte de testes determinística.
 
-## Requirements
+## Requisitos
 
-Runtime requirements:
+Runtime: Bash, Python 3 com SQLite, `ping`, `dig`, `ip` (iproute2) e `traceroute` ou `tracepath`. `curl` é opcional e necessário somente para consultar os IPs públicos. Não há instalador de dependências.
 
-- Bash
-- `ping`
-- `dig`, commonly provided by DNS utility packages
-- Python 3 (standard library SQLite support)
-- `traceroute` or `tracepath` for route diagnostics
-- `ip` from iproute2 for local address information
-- `curl` (optional) for public IP lookup
+```bash
+./noc.sh doctor
+```
 
-The `doctor` command checks core runtime dependencies without performing network operations. `curl` is optional; without it the public IP cannot be queried.
+## Uso rápido
 
-Development checks additionally require:
-
-- Git
-- ShellCheck
-- shfmt
-
-No dependency installer is included.
-
-## Usage
-
-Run the CLI from the repository root:
+Execute da pasta do projeto. Sem argumentos, a CLI abre o menu interativo em um terminal:
 
 ```bash
 ./noc.sh
-./noc.sh help
-./noc.sh version
-./noc.sh about
-./noc.sh doctor
-./noc.sh ping <target>
-./noc.sh ping <target> --save
-./noc.sh run ping <target>
-./noc.sh run ping <target> --format json
-./noc.sh run ping <target> --save
-./noc.sh dns <domain>
-./noc.sh dns <domain> --save
-./noc.sh route <target>
-./noc.sh route <target> --save
+```
+
+Comandos diretos:
+
+```bash
+./noc.sh ping <IP-ou-host>
+./noc.sh ping <IP-ou-host> --save
+./noc.sh ping <IP-ou-host> --format json
+./noc.sh dns <domínio-ou-IP>
+./noc.sh route <IP-ou-host> --save
 ./noc.sh ip
 ./noc.sh ip --no-public
-./noc.sh run dns <domain>
-./noc.sh run dns <domain> --format json
-./noc.sh run dns <domain> --save
 ./noc.sh test list
 ./noc.sh test show <id>
 ./noc.sh test compare <id1> <id2>
@@ -80,229 +55,67 @@ Run the CLI from the repository root:
 ./noc.sh backup import noc-tools-backup.json
 ```
 
-With no arguments in a terminal, `./noc.sh` opens an interactive menu. It asks for a destination, runs the selected diagnostic, then asks whether to save that result. Use `./noc.sh --menu` to open the menu explicitly. Direct commands remain available for scripts and experienced operators.
+O salvamento é opcional. No menu, a pergunta aparece depois de mostrar o resultado; na linha de comando, acrescente `--save`. Os aliases `run ping`, `run dns` e `run route` continuam disponíveis. A aplicação não instala um comando global `noc`; use `./noc.sh` ou o caminho completo do checkout.
 
-Replace angle-bracket placeholders with actual values. The CLI is path-safe and can be invoked from another working directory by using the correct path to the repository script:
+O banco fica em `${XDG_DATA_HOME:-~/.local/share}/noc-tools/tests.db`. Defina `NOC_DATA_DIR` para escolher outra pasta. Exporte o histórico para um arquivo JSON, copie esse arquivo e o código para o outro computador e importe-o lá. Importações repetidas do mesmo backup ignoram registros duplicados. A exportação não sobrescreve arquivo existente.
 
-```bash
-/path/to/noc-tools/noc.sh version
-/path/to/noc-tools/noc.sh run dns example.com
-```
-
-NOC Tools is not installed into `PATH`, and the repository does not provide a global `noc` command. Results are not stored unless `--save` is supplied. The local SQLite database is stored under `${XDG_DATA_HOME:-~/.local/share}/noc-tools/tests.db`; set `NOC_DATA_DIR` to choose another data directory.
-
-`./noc.sh ip` lists active non-loopback addresses and the local IPv4/IPv6 source selected for outbound traffic. It separately requests the public IPv4 address from `api.ipify.org` and the public IPv6 address from `api6.ipify.org` over HTTPS; those external services can observe the public IPs making the requests. Use `--no-public` to skip both lookups. If one address family is unavailable, the other and the local address information are still shown.
-
-## Portability and backups
-
-The CLI can be run from the project folder on compatible Linux systems with Bash, Python 3, and the diagnostic utilities installed. No IP addresses or network targets are built in. To move test history to another computer, export it to a JSON backup file, copy that file with the project, and import it on the other computer:
-
-```bash
-./noc.sh backup export noc-tools-backup.json
-./noc.sh backup import noc-tools-backup.json
-```
-
-Import appends the backup records and does not replace existing history. Export refuses to overwrite an existing destination file.
-
-## Diagnostics
+## Diagnósticos e interpretação
 
 ### Ping
 
-```bash
-./noc.sh run ping <target> [--format text|json]
-```
-
-The command accepts exactly one hostname, IPv4 address, or IPv6 address. Values beginning with `-` are rejected to prevent them from being interpreted as `ping` options. Text is the default format; `--format` accepts only `text` and `json`.
-
-The diagnostic:
-
-- Uses the system `ping` command.
-- Sends exactly three ICMP requests.
-- Uses a bounded two-second per-reply wait for the Linux-first MVP.
-- Runs the command with `LC_ALL=C`.
-- Preserves the complete command output under `Evidence`.
-- Reports `PASS` only when parsed packet loss is `0%`.
-- Reports `FAIL` when parsed packet loss is between `1%` and `100%`, including partial loss even if `ping` exits with status `0`.
-- Reports `ERROR` for operational failures or output that cannot be interpreted reliably.
-
-A missing ICMP response does not prove that a host is offline. ICMP can be filtered or disabled independently of other services.
-
-#### JSON output
-
-`./noc.sh run ping <target> --format json` writes one JSON document to standard output and no additional text. It preserves the same exit-code contract as text output.
-
-The JSON contract uses schema version `1.0` and includes `schema_version`, `tool`, `diagnostic`, `target` (with `value` and `type`), `origin` (with `kind: operator-station`), `status`, `exit_code`, `evidence`, `interpretation`, `limitations`, and ping `metrics`. Metrics include sent and received packets, packet-loss percentage, and `latency_ms` (`min`, `avg`, `max`, and `mdev`) when the system `ping` output provides them; unavailable metrics are `null`.
+Envia três solicitações ICMP com espera limitada. `PASS` significa 0% de perda; perda entre 1% e 100% é `FAIL`; falha de execução ou saída impossível de interpretar é `ERROR`. O resultado local só descreve o caminho a partir da estação do operador: não substitui teste originado em PE ou outro equipamento. ICMP sem resposta, sozinho, não prova que o host esteja offline.
 
 ### DNS
 
-```bash
-./noc.sh dns <domain-or-IP> [--format text|json] [--save]
-```
+Domínio consulta A; IPv4/IPv6 consulta PTR. Usa o resolvedor configurado no sistema, com timeout de dois segundos e uma tentativa. `NOERROR` com resposta é `PASS`; resposta vazia, `NXDOMAIN` ou outro status DNS negativo é `FAIL`; erro operacional ou de parsing é `ERROR`. O resultado não prova conectividade ao serviço. Não há seleção de resolver, A/AAAA selecionável, DNSSEC, EDE ou comparação de resolvedores.
 
-The command accepts exactly one domain or IP address. Domains are queried for an A record; IPv4 and IPv6 addresses trigger a reverse PTR lookup. Values beginning with `-`, `+`, or `@` are rejected so callers cannot inject `dig` options or resolver selection. Text is the default format; `--format` accepts only `text` and `json`.
+### Rota
 
-The diagnostic:
+Usa `traceroute` ou `tracepath`, com limite de 12 saltos, sem alterar rotas. Saltos sem resposta podem coexistir com saltos posteriores que respondem; uma estrela intermediária isolada não prova falha de encaminhamento.
 
-- Uses the system `dig` command and the system-configured resolver.
-- Queries record type `A` for a domain, or `PTR` for an IP address.
-- Uses a two-second timeout and one attempt.
-- Runs the command with `LC_ALL=C`.
-- Preserves complete combined command output under `Evidence`.
-- Parses the DNS protocol status and `ANSWER` count from the `dig` header.
+### IP local e público
 
-Current classification:
+`ip` lista endereços locais e a origem escolhida para a rota padrão. Opcionalmente consulta `api.ipify.org` via IPv4 e `api6.ipify.org` via IPv6. Esses serviços externos podem observar os endereços públicos de origem. Use `--no-public` para não contatá-los.
 
-| DNS outcome | Result |
-| --- | --- |
-| `NOERROR` and `ANSWER > 0` | `PASS` |
-| `NOERROR` and `ANSWER = 0` | `FAIL` |
-| `NXDOMAIN` | `FAIL` |
-| Another parsed DNS failure status, such as `SERVFAIL` or `REFUSED` | `FAIL` |
-| Command execution or parsing failure | `ERROR` |
+## Histórico e comparação
 
-The current MVP uses the `ANSWER` count to classify a positive A or PTR query. It does not inspect individual answer records as an advanced DNS parser would.
+Cada registro guarda ID, data/hora com offset local explícito, tipo, origem, destino, parâmetros, saída bruta, resultado normalizado, status, duração e observações. `show` exibe evidência e métricas. `compare` apresenta status e métricas em comum (por exemplo, perda e latência de ping ou dados da consulta DNS). Registros antigos continuam legíveis; os horários históricos sem offset não podem ser corrigidos retroativamente.
 
-Custom resolvers, record-type selection, DNSSEC, EDE, and resolver comparison are not implemented.
+## Contrato operacional
 
-### Route trace
+- `PASS`: diagnóstico executado e observação positiva para o teste específico.
+- `FAIL`: diagnóstico executado corretamente, mas encontrou condição negativa.
+- `ERROR`: não foi possível medir ou interpretar com confiabilidade.
 
-```bash
-./noc.sh route <target> [--save]
-```
+Exit codes: `0` sucesso/resultado positivo; `1` erro de execução, dependência ou runtime; `2` uso incorreto; `3` diagnóstico concluído com resultado negativo; `4` registro solicitado não encontrado.
 
-Uses the installed `traceroute` or `tracepath` command with a 12-hop limit. The command observes the path only and does not modify routes. A route trace may contain unanswered hops even when the destination is reachable; interpret those hops as missing responses, not proof of a forwarding fault.
+O modo `--format json` de ping e DNS mantém um documento JSON limpo em stdout e o mesmo exit code da saída humana. O schema `1.0` inclui diagnóstico, destino tipado, origem, `status`, `exit_code`, `error_code`, horários ISO 8601 com offset local, duração, evidência, interpretação, limitações e métricas. `error_code` é nulo quando não houve erro de medição; valores atuais incluem `DEPENDENCY_MISSING`, `COMMAND_FAILED` e `OUTPUT_PARSE_ERROR`.
 
-#### JSON output
+As evidências originais de `ping`, `dig` e ferramentas de rota são mantidas como emitidas pelo sistema (`LC_ALL=C`); a interpretação e a interface do NOC Tools ficam em português brasileiro.
 
-`./noc.sh run dns <domain> --format json` writes one JSON document to standard output and no additional text. It preserves the same exit-code contract as text output.
+## Arquitetura atual e direção
 
-The JSON contract uses schema version `1.0` and includes `schema_version`, `tool`, `diagnostic`, `target` (with `value` and `type`), `origin` (with `kind: operator-station`), `status`, `exit_code`, `evidence`, `interpretation`, `limitations`, and DNS `metrics`. DNS metrics include `record_type` (`A`), the system-configured resolver when reported by `dig`, DNS protocol status, answer count, and response time in milliseconds when available. Unavailable metrics are `null`; custom resolver selection is not supported.
+Hoje, `noc.sh` valida/despacha comandos, módulos Bash coletam diagnósticos, e `lib/` normaliza/apresenta resultados e mantém o repositório SQLite por meio da biblioteca padrão do Python. A separação ainda é parcial; a arquitetura futura visa CLI → Command → Executor/Collector → Parser/Validator → Test Result → Repository → SQLite. Não há providers, SSH, inventário de equipamentos nem integração EdgeData implementados.
 
-## Result Semantics
+Os casos operacionais e os incrementos futuros estão em [`docs/use-cases/`](docs/use-cases/README.md) e [`docs/ROADMAP-NOC.md`](docs/ROADMAP-NOC.md). Estudo do EdgeData depende de autorização e nunca deve copiar código, credenciais, dados de clientes ou material proprietário.
 
-`PASS`
-
-The diagnostic completed and produced a positive result.
-
-`FAIL`
-
-The diagnostic completed correctly but produced a negative network result.
-
-`ERROR`
-
-The diagnostic could not be completed reliably because of a runtime, dependency, command, or parsing problem.
-
-`FAIL` and `ERROR` are intentionally different: a negative observation is not the same as an inability to run or interpret the diagnostic.
-
-## Exit Codes
-
-| Code | Meaning |
-| --- | --- |
-| `0` | Successful command or positive diagnostic result |
-| `1` | Runtime, internal, dependency, or diagnostic execution failure |
-| `2` | CLI usage error, unknown command, or unknown diagnostic |
-| `3` | Completed diagnostic with a negative result |
-
-## Examples
-
-Check runtime dependencies without sending network traffic:
-
-```bash
-./noc.sh doctor
-```
-
-Run a loopback ping diagnostic:
-
-```bash
-./noc.sh run ping 127.0.0.1
-```
-
-Run an A-record query through the system-configured resolver:
-
-```bash
-./noc.sh run dns example.com
-```
-
-Diagnostic commands print captured system-command output under `Evidence`, followed by the parsed result and interpretation. Exact evidence varies by system and network.
-
-## Development Checks
-
-Run the maintained-code quality gate:
+## Desenvolvimento e validação
 
 ```bash
 ./scripts/dev/check.sh
-```
-
-The script:
-
-- Resolves the repository root from its own location.
-- Discovers tracked `*.sh` files through Git.
-- Excludes tracked files under `legacy/` from the active quality gate.
-- Runs `shellcheck -x` against active shell files.
-- Runs `shfmt -d` in check-only mode.
-- Runs `bash -n` against every active shell file.
-- Runs `git diff --check` and `git diff --cached --check`.
-- Displays `git status --short --branch` for operator visibility.
-
-A dirty working tree is displayed but does not fail the gate by itself.
-
-## Smoke Tests
-
-Run the deterministic smoke suite:
-
-```bash
 ./tests/smoke.sh
 ```
 
-The smoke suite covers the base CLI, doctor, ping, DNS, route, optional saving, history, comparison, backup transfer, and the public exit-code contract. It creates temporary fake network utilities, prepends them to a test-specific `PATH`, and performs no real diagnostic network traffic.
+A suíte usa ferramentas de rede simuladas e não executa tráfego diagnóstico real. O quality gate verifica ShellCheck, shfmt, sintaxe Bash e espaços em branco do diff. Arquivos em `legacy/` são referência histórica, não parte da superfície suportada.
 
-Temporary files are removed through an exit trap. The suite resolves the repository root from its own location, so it can also run from an external working directory:
+## Limitações atuais
 
-```bash
-cd /tmp
-/path/to/noc-tools/tests/smoke.sh
-```
+- Linux/Bash-first; outros sistemas operacionais ainda não foram validados.
+- Diagnósticos locais apenas; sem SSH ou consulta a equipamentos.
+- DNS usa o resolver do sistema e cobre A/PTR, sem comparação avançada.
+- Sem providers/plugins, inventário, configuração, API, GUI, dashboard ou remediação automática.
+- Ainda não é um sistema de monitoramento contínuo nem substitui Zabbix, Grafana ou ferramentas nativas.
 
-This is a focused smoke suite, not a complete test suite.
+## Licença
 
-## Repository Structure
-
-```text
-noc-tools/
-├── noc.sh
-├── core/
-├── modules/
-│   ├── ping/
-│   └── dns/
-├── scripts/dev/
-├── tests/
-├── legacy/
-├── docs/
-├── VERSION
-└── README.md
-```
-
-- `noc.sh`: CLI entry point, command validation, lazy module loading, and dispatch.
-- `core/`: bootstrap path handling, the project banner, and version-file access.
-- `modules/`: active diagnostic implementations. Modules perform no network work when merely sourced.
-- `scripts/dev/`: maintained-code quality checks.
-- `tests/`: deterministic CLI smoke testing.
-- `legacy/`: sanitized historical/reference scripts. They are not part of the supported MVP or primary quality gate.
-- `docs/`: currently contains only a minimal documentation index.
-- `VERSION`: current project version consumed by the CLI.
-
-## Current Limitations
-
-- Bash/Linux-first; other platforms are not currently supported or verified.
-- Only local ping, DNS A-record, and route-trace diagnostics are implemented.
-- DNS uses the system-configured resolver and does not support custom resolver selection.
-- DNS does not support selectable record types, DNSSEC, or EDE analysis.
-- No configuration system is exposed in the MVP.
-- History stores CLI output and basic normalized status; detailed metric extraction into comparison fields is limited.
-- No TUI, web interface, or API.
-- No automatic remediation.
-- No plugin or provider system in the current MVP.
-
-## License
-
-NOC Tools is distributed under the GNU General Public License version 3. See [`LICENSE`](LICENSE) for the complete terms.
+Distribuído sob GNU GPL v3. Consulte [`LICENSE`](LICENSE).

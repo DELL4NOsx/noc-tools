@@ -37,37 +37,37 @@ source "$SCRIPT_DIR/lib/repository.sh"
 
 print_help() {
     print_banner
-    printf 'Usage:\n'
+    printf 'Uso:\n'
     printf '  noc.sh <command> [arguments]\n\n'
-    printf 'Commands:\n'
-    printf '  help                 Show this help\n'
-    printf '  version              Show NOC Tools version\n'
-    printf '  about                Show project information\n'
-    printf '  doctor               Check runtime dependencies\n'
-    printf '  ip [--no-public] [--save]  Show local and public IP information\n'
-    printf '  ping <target> [--save] [--format text|json]\n'
-    printf '                         Run an ICMP diagnostic\n'
-    printf '  dns <domain-or-IP> [--save] [--format text|json]\n'
-    printf '                         Query A records or reverse PTR for an IP\n'
-    printf '  route <target> [--save]  Trace the network path\n'
-    printf '  run ping <target> [--format text|json] [--save]\n'
-    printf '                         Run an ICMP diagnostic\n'
-    printf '  run dns <domain> [--format text|json] [--save]\n'
-    printf '                         Run a DNS A-record diagnostic\n'
-    printf '  run route <target> [--save]\n'
-    printf '                         Trace the network path\n'
-    printf '  test list             List stored diagnostic results\n'
-    printf '  test show <id>        Show one stored result\n'
-    printf '  test compare <id1> <id2>  Compare two stored results\n'
-    printf '  backup export <file>  Export test history for transfer\n'
-    printf '  backup import <file>  Import history without replacing existing tests\n'
+    printf 'Comandos:\n'
+    printf '  help                 Exibir esta ajuda\n'
+    printf '  version              Exibir a versão do NOC Tools\n'
+    printf '  about                Exibir informações do projeto\n'
+    printf '  doctor               Verificar dependências\n'
+    printf '  ip [--no-public] [--save]  Exibir informações de IP locais e públicos\n'
+    printf '  ping <destino> [--save] [--format text|json]\n'
+    printf '                         Executar um diagnóstico ICMP\n'
+    printf '  dns <domínio-ou-IP> [--save] [--format text|json]\n'
+    printf '                         Consultar registro A ou PTR reverso para um IP\n'
+    printf '  route <destino> [--save]  Rastrear o caminho de rede\n'
+    printf '  run ping <destino> [--format text|json] [--save]\n'
+    printf '                         Executar um diagnóstico ICMP\n'
+    printf '  run dns <domínio-ou-IP> [--format text|json] [--save]\n'
+    printf '                         Executar um diagnóstico DNS de registro A\n'
+    printf '  run route <destino> [--save]\n'
+    printf '                         Rastrear o caminho de rede\n'
+    printf '  test list             Listar diagnósticos armazenados\n'
+    printf '  test show <id>        Exibir um diagnóstico armazenado\n'
+    printf '  test compare <id1> <id2>  Comparar dois diagnósticos\n'
+    printf '  backup export <arquivo>  Exportar histórico para transferência\n'
+    printf '  backup import <arquivo>  Importar histórico sem substituir testes existentes\n'
 }
 
 print_version() {
     local version
 
     if ! version="$(get_version)"; then
-        printf 'Error: unable to read the VERSION file.\n' >&2
+        printf 'Erro: não foi possível ler o arquivo VERSION.\n' >&2
         return 1
     fi
 
@@ -78,29 +78,29 @@ print_about() {
     local version
 
     if ! version="$(get_version)"; then
-        printf 'Error: unable to read the VERSION file.\n' >&2
+        printf 'Erro: não foi possível ler o arquivo VERSION.\n' >&2
         return 1
     fi
 
     print_banner
     printf 'NOC Tools\n'
-    printf 'Open Source Network Diagnostics CLI.\n'
-    printf 'Version : %s\n' "$version"
-    printf 'Status  : Early development\n'
-    printf 'License : GPLv3\n'
+    printf 'CLI open source para diagnóstico de redes.\n'
+    printf 'Versão  : %s\n' "$version"
+    printf 'Estado  : Em desenvolvimento inicial\n'
+    printf 'Licença : GPLv3\n'
 }
 
 print_doctor() {
     local dependency
     local result=0
 
-    printf 'NOC Tools Doctor\n\n'
+    printf 'Verificação do NOC Tools\n\n'
 
     for dependency in bash python3 ping dig; do
         if command -v "$dependency" >/dev/null 2>&1; then
             printf '%-8sOK\n' "$dependency"
         else
-            printf '%-8sMISSING\n' "$dependency"
+            printf '%-8sAUSENTE\n' "$dependency"
             result=1
         fi
     done
@@ -108,34 +108,34 @@ print_doctor() {
     if command -v ip >/dev/null 2>&1; then
         printf '%-8sOK (iproute2)\n' ip
     else
-        printf '%-8sMISSING (install iproute2)\n' ip
+        printf '%-8sAUSENTE (instale iproute2)\n' ip
         result=1
     fi
     if command -v curl >/dev/null 2>&1; then
         printf '%-8sOK (public IP lookup)\n' curl
     else
-        printf '%-8sOPTIONAL (public IP lookup unavailable)\n' curl
+        printf '%-8sOPCIONAL (consulta de IP público indisponível)\n' curl
     fi
 
     if command -v traceroute >/dev/null 2>&1 || command -v tracepath >/dev/null 2>&1; then
         printf '%-8sOK (traceroute/tracepath)\n' route
     else
-        printf '%-8sMISSING (install traceroute or tracepath)\n' route
+        printf '%-8sAUSENTE (instale traceroute ou tracepath)\n' route
         result=1
     fi
 
     if ((result == 0)); then
-        printf '\nResult: PASS\n'
+        printf '\nResultado: PASS\n'
     else
-        printf '\nResult: FAIL\n'
+        printf '\nResultado: FAIL\n'
     fi
 
     return "$result"
 }
 
 print_usage_error() {
-    printf 'Error: %s\n' "$1" >&2
-    printf 'Use "noc.sh help" to see available commands.\n' >&2
+    printf 'Erro: %s\n' "$1" >&2
+    printf 'Use "noc.sh help" para ver os comandos disponíveis.\n' >&2
 }
 
 ask_to_save() {
@@ -247,25 +247,27 @@ if [[ "$command" == ip ]]; then
             shift
             ;;
         *)
-            print_usage_error 'usage: noc.sh ip [--no-public] [--save].'
+            print_usage_error 'uso: noc.sh ip [--no-public] [--save].'
             exit 2
             ;;
         esac
     done
     # shellcheck source=modules/ip/module.sh
     source "$PROJECT_ROOT/modules/ip/module.sh" || exit 1
+    ip_started_at=$(local_timestamp)
     ip_started=$(monotonic_milliseconds)
     ip_output="$(run_ip_diagnostic "$include_public")"
     ip_status=$?
     ip_finished=$(monotonic_milliseconds)
+    ip_finished_at=$(local_timestamp)
     printf '%s\n' "$ip_output"
     if ((prompt_save)) && ask_to_save; then save_result=1; fi
     if ((save_result)); then
         ip_result=ERROR
         [[ $ip_status == 0 ]] && ip_result=PASS
         [[ $ip_status == 3 ]] && ip_result=FAIL
-        saved_id=$(record_test_result ip local-machine "$ip_result" "$ip_output" "$((ip_finished - ip_started))" text) || exit 1
-        printf '\nSaved test ID: %s\n' "$saved_id"
+        saved_id=$(record_test_result ip local-machine "$ip_result" "$ip_output" "$((ip_finished - ip_started))" text "$ip_started_at" "$ip_finished_at") || exit 1
+        printf '\nTeste salvo com ID: %s\n' "$saved_id"
     fi
     exit "$ip_status"
 fi
@@ -273,28 +275,28 @@ fi
 case "$command" in
 help | --help | -h)
     if (($# > 1)); then
-        print_usage_error "extra arguments are not allowed for '$1'."
+        print_usage_error "argumentos extras não são permitidos para '$1'."
         exit 2
     fi
     print_help
     ;;
 version | --version | -v)
     if (($# > 1)); then
-        print_usage_error "extra arguments are not allowed for '$1'."
+        print_usage_error "argumentos extras não são permitidos para '$1'."
         exit 2
     fi
     print_version || exit 1
     ;;
 about)
     if (($# > 1)); then
-        print_usage_error "extra arguments are not allowed for '$1'."
+        print_usage_error "argumentos extras não são permitidos para '$1'."
         exit 2
     fi
     print_about || exit 1
     ;;
 doctor)
     if (($# > 1)); then
-        print_usage_error "extra arguments are not allowed for '$1'."
+        print_usage_error "argumentos extras não são permitidos para '$1'."
         exit 2
     fi
     print_doctor || exit 1
@@ -303,35 +305,35 @@ test)
     case "${2:-}" in
     list)
         (($# == 2)) || {
-            print_usage_error 'usage: noc.sh test list.'
+            print_usage_error 'uso: noc.sh test list.'
             exit 2
         }
-        python3 -c 'import json,sys; rows=json.load(sys.stdin); print("ID  TIMESTAMP            TYPE  STATUS  DESTINATION"); [print("{id:<3} {timestamp:<20} {test_type:<5} {status:<7} {destination}".format(**r)) for r in rows]' < <(list_test_results)
+        python3 -c 'import json,sys; rows=json.load(sys.stdin); print("ID  DATA/HORA                 TIPO   STATUS  DESTINO"); [print("{id:<3} {timestamp:<25} {test_type:<6} {status:<7} {destination}".format(**r)) for r in rows]' < <(list_test_results)
         ;;
     show)
         if [[ $# -ne 3 || ! "$3" =~ ^[0-9]+$ ]]; then
-            print_usage_error 'usage: noc.sh test show <id>.'
+            print_usage_error 'uso: noc.sh test show <id>.'
             exit 2
         fi
         show_json=$(show_test_result "$3") || {
-            printf 'Test not found: %s\n' "$3" >&2
+            printf 'Teste não encontrado: %s\n' "$3" >&2
             exit 4
         }
         python3 "$PROJECT_ROOT/lib/present_result.py" show <<<"$show_json"
         ;;
     compare)
         if [[ $# -ne 4 || ! "$3" =~ ^[0-9]+$ || ! "$4" =~ ^[0-9]+$ ]]; then
-            print_usage_error 'usage: noc.sh test compare <id1> <id2>.'
+            print_usage_error 'uso: noc.sh test compare <id1> <id2>.'
             exit 2
         fi
         compare_json=$(compare_test_results "$3" "$4") || {
-            printf 'One or both tests were not found.\n' >&2
+            printf 'Um ou ambos os testes não foram encontrados.\n' >&2
             exit 4
         }
         python3 "$PROJECT_ROOT/lib/present_result.py" compare <<<"$compare_json"
         ;;
     *)
-        print_usage_error 'usage: noc.sh test {list|show|compare}.'
+        print_usage_error 'uso: noc.sh test {list|show|compare}.'
         exit 2
         ;;
     esac
@@ -340,41 +342,41 @@ backup)
     case "${2:-}" in
     export)
         if [[ $# -ne 3 || -z "$3" ]]; then
-            print_usage_error 'usage: noc.sh backup export <file>.'
+            print_usage_error 'uso: noc.sh backup export <arquivo>.'
             exit 2
         fi
         backup_count=$(export_test_results "$3") || {
-            printf 'Backup failed; destination may already exist.\n' >&2
+            printf 'Falha ao exportar backup; o arquivo de destino pode já existir.\n' >&2
             exit 1
         }
-        printf 'Exported %s test record(s) to %s\n' "$backup_count" "$3"
+        printf 'Exportados %s registro(s) de teste para %s\n' "$backup_count" "$3"
         ;;
     import)
         if [[ $# -ne 3 || -z "$3" ]]; then
-            print_usage_error 'usage: noc.sh backup import <file>.'
+            print_usage_error 'uso: noc.sh backup import <arquivo>.'
             exit 2
         fi
         import_count=$(import_test_results "$3") || {
-            printf 'Backup import failed; check the file format.\n' >&2
+            printf 'Falha ao importar backup; verifique o formato do arquivo.\n' >&2
             exit 1
         }
-        printf 'Imported %s test record(s) from %s\n' "$import_count" "$3"
+        printf 'Importados %s registro(s) de teste de %s\n' "$import_count" "$3"
         ;;
     *)
-        print_usage_error 'usage: noc.sh backup {export|import} <file>.'
+        print_usage_error 'uso: noc.sh backup {export|import} <arquivo>.'
         exit 2
         ;;
     esac
     ;;
 run)
     if (($# < 2)); then
-        print_usage_error 'usage: noc.sh run <diagnostic> <argument>.'
+        print_usage_error 'uso: noc.sh run <diagnóstico> <argumento>.'
         exit 2
     fi
 
     if [[ "$2" == "ping" ]]; then
         if (($# < 3)) || [[ -z "$3" || "$3" == -* ]]; then
-            print_usage_error 'usage: noc.sh run ping <target> [--format text|json] [--save].'
+            print_usage_error 'uso: noc.sh ping <destino> [--format text|json] [--save].'
             exit 2
         fi
         target="$3"
@@ -395,14 +397,14 @@ run)
                 ;;
             --format)
                 if (($# < 2)) || [[ "$2" != text && "$2" != json ]]; then
-                    print_usage_error 'usage: noc.sh run ping <target> [--format text|json] [--save].'
+                    print_usage_error 'uso: noc.sh ping <destino> [--format text|json] [--save].'
                     exit 2
                 fi
                 ping_format="$2"
                 shift 2
                 ;;
             *)
-                print_usage_error 'usage: noc.sh run ping <target> [--format text|json] [--save].'
+                print_usage_error 'uso: noc.sh ping <destino> [--format text|json] [--save].'
                 exit 2
                 ;;
             esac
@@ -410,30 +412,32 @@ run)
 
         # shellcheck source=modules/ping/module.sh
         if ! source "$PROJECT_ROOT/modules/ping/module.sh"; then
-            printf 'Error: unable to load the ping module.\n' >&2
+            printf 'Erro: não foi possível carregar o módulo de ping.\n' >&2
             exit 1
         fi
 
         if ! declare -F run_ping_diagnostic >/dev/null; then
-            printf 'Error: invalid ping module.\n' >&2
+            printf 'Erro: módulo de ping inválido.\n' >&2
             exit 1
         fi
 
+        ping_started_at=$(local_timestamp)
         ping_started=$(monotonic_milliseconds)
         ping_output="$(run_ping_diagnostic "$target" "$ping_format")"
         ping_status=$?
         ping_finished=$(monotonic_milliseconds)
+        ping_finished_at=$(local_timestamp)
         printf '%s\n' "$ping_output"
         if ((prompt_save)) && ask_to_save; then save_result=1; fi
         ping_result=ERROR
         [[ $ping_status == 0 ]] && ping_result=PASS
         [[ $ping_status == 3 ]] && ping_result=FAIL
         if ((save_result)); then
-            saved_id=$(record_test_result ping "$target" "$ping_result" "$ping_output" "$((ping_finished - ping_started))" "$ping_format") || exit 1
+            saved_id=$(record_test_result ping "$target" "$ping_result" "$ping_output" "$((ping_finished - ping_started))" "$ping_format" "$ping_started_at" "$ping_finished_at") || exit 1
             if [[ "$ping_format" == json ]]; then
-                printf 'Saved test ID: %s\n' "$saved_id" >&2
+                printf 'Teste salvo com ID: %s\n' "$saved_id" >&2
             else
-                printf '\nSaved test ID: %s\n' "$saved_id"
+                printf '\nTeste salvo com ID: %s\n' "$saved_id"
             fi
         fi
         exit "$ping_status"
@@ -441,7 +445,7 @@ run)
 
     if [[ "$2" == "dns" ]]; then
         if (($# < 3)) || [[ -z "$3" || "$3" == [-+@]* ]]; then
-            print_usage_error 'usage: noc.sh run dns <domain> [--format text|json] [--save].'
+            print_usage_error 'uso: noc.sh dns <domínio-ou-IP> [--format text|json] [--save].'
             exit 2
         fi
         target="$3"
@@ -462,14 +466,14 @@ run)
                 ;;
             --format)
                 if (($# < 2)) || [[ "$2" != text && "$2" != json ]]; then
-                    print_usage_error 'usage: noc.sh run dns <domain> [--format text|json] [--save].'
+                    print_usage_error 'uso: noc.sh dns <domínio-ou-IP> [--format text|json] [--save].'
                     exit 2
                 fi
                 dns_format="$2"
                 shift 2
                 ;;
             *)
-                print_usage_error 'usage: noc.sh run dns <domain> [--format text|json] [--save].'
+                print_usage_error 'uso: noc.sh dns <domínio-ou-IP> [--format text|json] [--save].'
                 exit 2
                 ;;
             esac
@@ -477,30 +481,32 @@ run)
 
         # shellcheck source=modules/dns/module.sh
         if ! source "$PROJECT_ROOT/modules/dns/module.sh"; then
-            printf 'Error: unable to load the DNS module.\n' >&2
+            printf 'Erro: não foi possível carregar o módulo DNS.\n' >&2
             exit 1
         fi
 
         if ! declare -F run_dns_diagnostic >/dev/null; then
-            printf 'Error: invalid DNS module.\n' >&2
+            printf 'Erro: módulo DNS inválido.\n' >&2
             exit 1
         fi
 
+        dns_started_at=$(local_timestamp)
         dns_started=$(monotonic_milliseconds)
         dns_output="$(run_dns_diagnostic "$target" "$dns_format")"
         dns_status=$?
         dns_finished=$(monotonic_milliseconds)
+        dns_finished_at=$(local_timestamp)
         printf '%s\n' "$dns_output"
         if ((prompt_save)) && ask_to_save; then save_result=1; fi
         dns_result=ERROR
         [[ $dns_status == 0 ]] && dns_result=PASS
         [[ $dns_status == 3 ]] && dns_result=FAIL
         if ((save_result)); then
-            saved_id=$(record_test_result dns "$target" "$dns_result" "$dns_output" "$((dns_finished - dns_started))" "$dns_format") || exit 1
+            saved_id=$(record_test_result dns "$target" "$dns_result" "$dns_output" "$((dns_finished - dns_started))" "$dns_format" "$dns_started_at" "$dns_finished_at") || exit 1
             if [[ "$dns_format" == json ]]; then
-                printf 'Saved test ID: %s\n' "$saved_id" >&2
+                printf 'Teste salvo com ID: %s\n' "$saved_id" >&2
             else
-                printf '\nSaved test ID: %s\n' "$saved_id"
+                printf '\nTeste salvo com ID: %s\n' "$saved_id"
             fi
         fi
         exit "$dns_status"
@@ -508,7 +514,7 @@ run)
 
     if [[ "$2" == "route" ]]; then
         if (($# < 3)) || [[ -z "$3" || "$3" == -* ]]; then
-            print_usage_error 'usage: noc.sh route <target> [--save].'
+            print_usage_error 'uso: noc.sh route <destino> [--save].'
             exit 2
         fi
         target="$3"
@@ -523,35 +529,37 @@ run)
                 prompt_save=1
                 shift
             else
-                print_usage_error 'usage: noc.sh route <target> [--save].'
+                print_usage_error 'uso: noc.sh route <destino> [--save].'
                 exit 2
             fi
         done
         # shellcheck source=modules/route/module.sh
         source "$PROJECT_ROOT/modules/route/module.sh" || exit 1
+        route_started_at=$(local_timestamp)
         route_started=$(monotonic_milliseconds)
         route_output="$(run_route_diagnostic "$target")"
         route_status=$?
         route_finished=$(monotonic_milliseconds)
+        route_finished_at=$(local_timestamp)
         printf '%s\n' "$route_output"
         if ((prompt_save)) && ask_to_save; then save_result=1; fi
         route_result=ERROR
         [[ $route_status == 0 ]] && route_result=PASS
         [[ $route_status == 3 ]] && route_result=FAIL
         if ((save_result)); then
-            saved_id=$(record_test_result route "$target" "$route_result" "$route_output" "$((route_finished - route_started))" text) || exit 1
-            printf '\nSaved test ID: %s\n' "$saved_id"
+            saved_id=$(record_test_result route "$target" "$route_result" "$route_output" "$((route_finished - route_started))" text "$route_started_at" "$route_finished_at") || exit 1
+            printf '\nTeste salvo com ID: %s\n' "$saved_id"
         fi
         exit "$route_status"
     fi
 
     if [[ "$2" != "ping" && "$2" != "dns" && "$2" != "route" ]]; then
-        print_usage_error "unknown diagnostic: '$2'."
+        print_usage_error "diagnóstico desconhecido: '$2'."
         exit 2
     fi
     ;;
 *)
-    print_usage_error "unknown command: '$command'."
+    print_usage_error "comando desconhecido: '$command'."
     exit 2
     ;;
 esac

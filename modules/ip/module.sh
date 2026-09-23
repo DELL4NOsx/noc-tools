@@ -7,17 +7,17 @@ run_ip_diagnostic() {
     local route_v6=""
     local public_v4=""
     local public_v6=""
-    local public_v4_status="not requested"
-    local public_v6_status="not requested"
+    local public_v4_status="não solicitado"
+    local public_v6_status="não solicitado"
 
     if ! command -v ip >/dev/null 2>&1; then
-        printf 'ERROR: required dependency not found: ip (iproute2).\n'
+        printf 'ERROR: dependência obrigatória não encontrada: ip (iproute2).\n'
         return 1
     fi
 
     addresses="$(ip -o address show up scope global 2>/dev/null | awk '{ iface=$2; sub(/@.*/, "", iface); print iface, $3, $4 }')"
     if [[ -z "$addresses" ]]; then
-        printf 'NOC Tools IP Information\n\nNo active non-loopback IP addresses were found.\n\nResult: FAIL\n'
+        printf 'Informações de IP — NOC Tools\n\nNenhum endereço IP ativo fora do loopback foi encontrado.\n\nResultado: FAIL\n'
         return 3
     fi
 
@@ -45,34 +45,34 @@ run_ip_diagnostic() {
                 public_v4_status=available
             else
                 public_v4=""
-                public_v4_status="unavailable (no IPv4 response)"
+                public_v4_status="indisponível (sem resposta IPv4)"
             fi
             public_v6="$(curl --ipv6 --fail --silent --show-error --max-time 5 https://api6.ipify.org 2>/dev/null)"
             if [[ -n "$public_v6" ]] && python3 -c 'import ipaddress,sys; address=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if address.version == 6 else 1)' "$public_v6" >/dev/null 2>&1; then
                 public_v6_status=available
             else
                 public_v6=""
-                public_v6_status="unavailable (no IPv6 response)"
+                public_v6_status="indisponível (sem resposta IPv6)"
             fi
         else
-            public_v4_status="unavailable (curl is not installed)"
-            public_v6_status="unavailable (curl is not installed)"
+            public_v4_status="indisponível (curl não está instalado)"
+            public_v6_status="indisponível (curl não está instalado)"
         fi
     fi
 
-    printf 'NOC Tools IP Information\n\n'
-    printf 'Local IP addresses:\n%s\n' "$addresses"
-    printf '\nSelected source address for outbound traffic:\n'
-    printf '  IPv4: %s\n' "${route_v4:-unavailable}"
-    printf '  IPv6: %s\n' "${route_v6:-unavailable}"
+    printf 'Informações de IP — NOC Tools\n\n'
+    printf 'Endereços IP locais:\n%s\n' "$addresses"
+    printf '\nEndereço de origem selecionado para tráfego de saída:\n'
+    printf '  IPv4: %s\n' "${route_v4:-indisponível}"
+    printf '  IPv6: %s\n' "${route_v6:-indisponível}"
     if [[ "$include_public" == yes ]]; then
-        printf '\nPublic IP addresses (via ipify):\n'
+        printf '\nEndereços IP públicos (via ipify):\n'
         printf '  IPv4: %s\n' "${public_v4:-$public_v4_status}"
         printf '  IPv6: %s\n' "${public_v6:-$public_v6_status}"
-        printf 'The lookups contact api.ipify.org over IPv4 and api6.ipify.org over IPv6; these services can observe the public IPs making the requests.\n'
+        printf 'As consultas contatam api.ipify.org via IPv4 e api6.ipify.org via IPv6; esses serviços podem observar os IPs públicos usados nas requisições.\n'
     else
-        printf '\nPublic IP lookup: skipped (--no-public).\n'
+        printf '\nConsulta de IP público ignorada (--no-public).\n'
     fi
-    printf '\nResult: PASS\n'
+    printf '\nResultado: PASS\n'
     return 0
 }

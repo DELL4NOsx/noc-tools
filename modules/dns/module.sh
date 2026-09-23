@@ -78,6 +78,10 @@ print_dns_json() {
     printf '  "origin": {"kind": "operator-station"},\n'
     printf '  "status": "%s",\n' "$status"
     printf '  "exit_code": %s,\n' "$exit_code"
+    printf '  "error_code": %s,\n' "${DNS_ERROR_CODE:-null}"
+    printf '  "started_at": "%s",\n' "$DNS_STARTED_AT"
+    printf '  "finished_at": "%s",\n' "$(local_timestamp)"
+    printf '  "duration_ms": %s,\n' "$(($(monotonic_milliseconds) - DNS_STARTED_MONO))"
     printf '  "evidence": "'
     dns_json_escape "$evidence"
     printf '",\n'
@@ -115,6 +119,10 @@ run_dns_diagnostic() {
     local response_time_ms=""
     local -a dig_args=(+time=2 +tries=1)
 
+    DNS_STARTED_AT="$(local_timestamp)"
+    DNS_STARTED_MONO="$(monotonic_milliseconds)"
+    DNS_ERROR_CODE=null
+
     detected_ip_type="$(python3 -c 'import ipaddress,sys; address=ipaddress.ip_address(sys.argv[1]); print("ipv4" if address.version == 4 else "ipv6")' "$domain" 2>/dev/null)"
     if [[ -n "$detected_ip_type" ]]; then
         dns_target_type="$detected_ip_type"
@@ -127,12 +135,13 @@ run_dns_diagnostic() {
 
     if ! command -v dig >/dev/null 2>&1; then
         if [[ "$format" == "json" ]]; then
+            DNS_ERROR_CODE='"DEPENDENCY_MISSING"'
             print_dns_json "$domain" "ERROR" 1 "" \
                 "O diagnóstico DNS não pôde ser concluído com confiabilidade." \
                 "A dependência obrigatória dig não está disponível." \
                 "" "" "" ""
         else
-            printf 'Error: required dependency not found: dig.\n' >&2
+            printf 'Erro: dependência obrigatória não encontrada: dig.\n' >&2
         fi
         return 1
     fi
@@ -141,27 +150,28 @@ run_dns_diagnostic() {
     dig_status=$?
 
     if [[ "$format" == "text" ]]; then
-        printf 'NOC Tools DNS Diagnostic\n\n'
+        printf 'Diagnóstico DNS — NOC Tools\n\n'
         if [[ "$dns_record_type" == PTR ]]; then
-            printf 'IP address: %s\n' "$domain"
-            printf 'Query type: PTR (reverse lookup)\n\n'
+            printf 'Endereço IP: %s\n' "$domain"
+            printf 'Tipo de consulta: PTR (consulta reversa)\n\n'
         else
-            printf 'Domain: %s\n' "$domain"
-            printf 'Query type: A\n\n'
+            printf 'Domínio: %s\n' "$domain"
+            printf 'Tipo de consulta: A\n\n'
         fi
-        printf 'Evidence:\n%s\n' "$dig_output"
+        printf 'Evidências:\n%s\n' "$dig_output"
     fi
 
     if ((dig_status != 0)); then
         if [[ "$format" == "json" ]]; then
+            DNS_ERROR_CODE='"COMMAND_FAILED"'
             print_dns_json "$domain" "ERROR" 1 "$dig_output" \
                 "O diagnóstico DNS não pôde ser concluído com confiabilidade." \
                 "Falhas operacionais impedem um resultado confiável do diagnóstico." \
                 "" "" "" ""
         else
-            printf '\nResult: ERROR\n\n'
-            printf 'Interpretation:\n'
-            printf 'The DNS diagnostic could not be completed reliably.\n'
+            printf '\nResultado: ERROR\n\n'
+            printf 'Interpretação:\n'
+            printf 'Não foi possível concluir o diagnóstico DNS com confiabilidade.\n'
         fi
         return 1
     fi
@@ -170,14 +180,15 @@ run_dns_diagnostic() {
         dns_status="${BASH_REMATCH[1]}"
     else
         if [[ "$format" == "json" ]]; then
+            DNS_ERROR_CODE='"OUTPUT_PARSE_ERROR"'
             print_dns_json "$domain" "ERROR" 1 "$dig_output" \
                 "A saída do diagnóstico DNS não pôde ser interpretada com confiabilidade." \
                 "O status DNS é necessário para classificar o resultado." \
                 "" "" "" ""
         else
-            printf '\nResult: ERROR\n\n'
-            printf 'Interpretation:\n'
-            printf 'The DNS diagnostic could not be completed reliably.\n'
+            printf '\nResultado: ERROR\n\n'
+            printf 'Interpretação:\n'
+            printf 'Não foi possível concluir o diagnóstico DNS com confiabilidade.\n'
         fi
         return 1
     fi
@@ -186,14 +197,15 @@ run_dns_diagnostic() {
         answer_count=$((10#${BASH_REMATCH[1]}))
     else
         if [[ "$format" == "json" ]]; then
+            DNS_ERROR_CODE='"OUTPUT_PARSE_ERROR"'
             print_dns_json "$domain" "ERROR" 1 "$dig_output" \
                 "A saída do diagnóstico DNS não pôde ser interpretada com confiabilidade." \
                 "A quantidade de respostas é necessária para classificar o resultado." \
                 "" "$dns_status" "" ""
         else
-            printf '\nResult: ERROR\n\n'
-            printf 'Interpretation:\n'
-            printf 'The DNS diagnostic could not be completed reliably.\n'
+            printf '\nResultado: ERROR\n\n'
+            printf 'Interpretação:\n'
+            printf 'Não foi possível concluir o diagnóstico DNS com confiabilidade.\n'
         fi
         return 1
     fi
@@ -213,14 +225,14 @@ run_dns_diagnostic() {
                 "O resultado reflete uma consulta $dns_record_type usando o resolvedor configurado no sistema." \
                 "$resolver" "$dns_status" "$answer_count" "$response_time_ms"
         else
-            printf '\nDNS status: %s\n' "$dns_status"
-            printf 'Answers: %s\n' "$answer_count"
-            printf '\nResult: PASS\n\n'
-            printf 'Interpretation:\n'
+            printf '\nStatus DNS: %s\n' "$dns_status"
+            printf 'Respostas: %s\n' "$answer_count"
+            printf '\nResultado: PASS\n\n'
+            printf 'Interpretação:\n'
             if [[ "$dns_record_type" == PTR ]]; then
-                printf 'The reverse DNS query returned a PTR record for this IP address.\n'
+                printf 'A consulta reversa retornou um registro PTR para este endereço IP.\n'
             else
-                printf 'The DNS query completed successfully and returned an A record.\n'
+                printf 'A consulta DNS foi concluída e retornou um registro A.\n'
             fi
         fi
         return 0
@@ -233,15 +245,15 @@ run_dns_diagnostic() {
                 "O nome pode existir sem um registro $dns_record_type publicado." \
                 "$resolver" "$dns_status" "$answer_count" "$response_time_ms"
         else
-            printf '\nDNS status: %s\n' "$dns_status"
-            printf 'Answers: %s\n' "$answer_count"
-            printf '\nResult: FAIL\n\n'
-            printf 'Interpretation:\n'
+            printf '\nStatus DNS: %s\n' "$dns_status"
+            printf 'Respostas: %s\n' "$answer_count"
+            printf '\nResultado: FAIL\n\n'
+            printf 'Interpretação:\n'
             if [[ "$dns_record_type" == PTR ]]; then
-                printf 'The IP address has no PTR record published in reverse DNS.\n'
+                printf 'Não há registro PTR publicado para este endereço IP.\n'
             else
-                printf 'The DNS query completed successfully, but no A record was returned.\n'
-                printf 'The domain may exist without an A record.\n'
+                printf 'A consulta DNS foi concluída, mas não retornou registro A.\n'
+                printf 'O domínio pode existir sem um registro A publicado.\n'
             fi
         fi
         return 3
@@ -254,14 +266,14 @@ run_dns_diagnostic() {
                 "O resultado depende do resolvedor configurado no sistema." \
                 "$resolver" "$dns_status" "$answer_count" "$response_time_ms"
         else
-            printf '\nDNS status: %s\n' "$dns_status"
-            printf 'Answers: %s\n' "$answer_count"
-            printf '\nResult: FAIL\n\n'
-            printf 'Interpretation:\n'
+            printf '\nStatus DNS: %s\n' "$dns_status"
+            printf 'Respostas: %s\n' "$answer_count"
+            printf '\nResultado: FAIL\n\n'
+            printf 'Interpretação:\n'
             if [[ "$dns_record_type" == PTR ]]; then
-                printf 'No reverse DNS name (PTR record) is published for this IP address.\n'
+                printf 'Não há nome reverso (registro PTR) publicado para este endereço IP.\n'
             else
-                printf 'The DNS resolver reports that the queried domain does not exist.\n'
+                printf 'O resolvedor DNS informa que o domínio consultado não existe.\n'
             fi
         fi
         return 3
@@ -273,11 +285,11 @@ run_dns_diagnostic() {
             "O resultado depende do resolvedor configurado no sistema." \
             "$resolver" "$dns_status" "$answer_count" "$response_time_ms"
     else
-        printf '\nDNS status: %s\n' "$dns_status"
-        printf 'Answers: %s\n' "$answer_count"
-        printf '\nResult: FAIL\n\n'
-        printf 'Interpretation:\n'
-        printf 'The resolver returned a DNS failure status: %s.\n' "$dns_status"
+        printf '\nStatus DNS: %s\n' "$dns_status"
+        printf 'Respostas: %s\n' "$answer_count"
+        printf '\nResultado: FAIL\n\n'
+        printf 'Interpretação:\n'
+        printf 'O resolvedor retornou um status de falha DNS: %s.\n' "$dns_status"
     fi
     return 3
 }

@@ -131,6 +131,14 @@ cat >"$FAKE_BIN/traceroute" <<'EOF'
 #!/usr/bin/env bash
 printf 'traceroute to example.test (192.0.2.1), 12 hops max\n'
 printf ' 1  192.0.2.254  1.000 ms\n'
+printf ' 2  *\n'
+if [[ "${FAKE_TRACE_ROUTE_MODE:-reached}" == reached ]]; then
+    printf ' 3  192.0.2.1  3.000 ms\n'
+elif [[ "${FAKE_TRACE_ROUTE_MODE:-reached}" == prefix-only ]]; then
+    printf ' 3  192.0.2.10  3.000 ms\n'
+else
+    printf ' 3  192.0.2.253  3.000 ms\n'
+fi
 EOF
 
 cat >"$FAKE_BIN/ip" <<'EOF'
@@ -257,8 +265,11 @@ assert_json_document() {
     local name="$1"
     local expected_status="$2"
     local expected_document="$3"
+    local stable_document
 
-    if ((CLI_STATUS == expected_status)) && [[ "$CLI_STDOUT" == "$expected_document" && -z "$CLI_STDERR" ]]; then
+    stable_document="$(sed -E '/^  "(error_code|started_at|finished_at|duration_ms)":/d' <<<"$CLI_STDOUT")"
+
+    if ((CLI_STATUS == expected_status)) && [[ "$stable_document" == "$expected_document" && -z "$CLI_STDERR" ]]; then
         pass_test "$name"
     else
         fail_test "$name" "exit $expected_status and exact valid JSON document"
@@ -275,7 +286,7 @@ else
 fi
 
 run_cli help
-assert_output 'help' 0 'help' 'version' 'about' 'doctor' 'run ping <target>' 'run dns <domain>'
+assert_output 'help' 0 'help' 'version' 'about' 'doctor' 'run ping <destino>' 'run dns <domínio-ou-IP>'
 
 run_cli about
 assert_output 'about' 0 'NOC Tools'
@@ -295,36 +306,38 @@ else
 fi
 
 run_cli doctor
-assert_output 'doctor available' 0 'bash    OK' 'ping    OK' 'dig     OK' 'Result: PASS'
+assert_output 'doctor available' 0 'bash    OK' 'ping    OK' 'dig     OK' 'Resultado: PASS'
 
 run_cli_with_missing_ping
-assert_output 'doctor missing dependency' 1 'ping    MISSING' 'Result: FAIL'
+assert_output 'doctor missing dependency' 1 'ping    AUSENTE' 'Resultado: FAIL'
 
 FAKE_PING_MODE=positive run_cli run ping example.test
-assert_output 'ping positive' 0 'Evidence:' 'Result: PASS'
+assert_output 'ping positive' 0 'Evidências:' 'Resultado: PASS'
 
 FAKE_PING_MODE=partial run_cli run ping example.test
-assert_output 'ping partial loss' 3 'Packet loss: 33%' 'Result: FAIL'
+assert_output 'ping partial loss' 3 'Perda de pacotes: 33%' 'Resultado: FAIL'
 
 FAKE_PING_MODE=negative run_cli run ping example.test
-assert_output 'ping no reply' 3 'Evidence:' 'Result: FAIL'
+assert_output 'ping no reply' 3 'Evidências:' 'Resultado: FAIL'
 
 FAKE_PING_MODE=error run_cli run ping example.test
-assert_output 'ping operational error' 1 'Evidence:' 'Result: ERROR'
+assert_output 'ping operational error' 1 'Evidências:' 'Resultado: ERROR'
 
 FAKE_PING_MODE=positive run_cli run ping example.test --format text
-assert_output 'ping explicit text format' 0 'Evidence:' 'Result: PASS'
+assert_output 'ping explicit text format' 0 'Evidências:' 'Resultado: PASS'
 
 FAKE_PING_MODE=positive run_cli run ping example.test --format json
 expected_json=$'{\n  "schema_version": "1.0",\n  "tool": "noc-tools",\n  "diagnostic": "ping",\n  "target": {"value": "example.test", "type": "hostname"},\n  "origin": {"kind": "operator-station"},\n  "status": "PASS",\n  "exit_code": 0,\n  "evidence": "PING example.test (192.0.2.1): 56 data bytes\\n3 packets transmitted, 3 received, 0% packet loss\\nrtt min/avg/max/mdev = 1.000/2.000/3.000/0.500 ms",\n  "interpretation": "O alvo respondeu a ICMP.",\n  "limitations": ["A disponibilidade de ICMP, por si só, não confirma a saúde geral do serviço."],\n  "metrics": {\n    "packets_sent": 3,\n    "packets_received": 3,\n    "packet_loss_percent": 0,\n    "latency_ms": {"min": 1.000, "avg": 2.000, "max": 3.000, "mdev": 0.500}\n  }\n}'
 assert_json_document 'ping JSON PASS and valid document' 0 "$expected_json"
+assert_json_output 'ping JSON includes common timing and error fields' 0 \
+    '"error_code": null' '"started_at": "' '"finished_at": "' '"duration_ms": '
 
 FAKE_PING_MODE=partial run_cli run ping example.test --format json
 assert_json_output 'ping JSON partial loss' 3 '"status": "FAIL"' '"exit_code": 3' '"packet_loss_percent": 33'
 
 FAKE_PING_MODE=error run_cli run ping example.test --format json
 assert_json_output 'ping JSON operational error' 1 '"status": "ERROR"' '"exit_code": 1' \
-    '"evidence": "ping: simulated operational error"'
+    '"error_code": "COMMAND_FAILED"' '"evidence": "ping: simulated operational error"'
 
 FAKE_PING_MODE=escaped run_cli run ping example.test --format json
 expected_json=$'{\n  "schema_version": "1.0",\n  "tool": "noc-tools",\n  "diagnostic": "ping",\n  "target": {"value": "example.test", "type": "hostname"},\n  "origin": {"kind": "operator-station"},\n  "status": "PASS",\n  "exit_code": 0,\n  "evidence": "PING \\\"example.test\\\"\\\\path (192.0.2.1): 56 data bytes\\n3 packets transmitted, 3 received, 0% packet loss",\n  "interpretation": "O alvo respondeu a ICMP.",\n  "limitations": ["A disponibilidade de ICMP, por si só, não confirma a saúde geral do serviço."],\n  "metrics": {\n    "packets_sent": 3,\n    "packets_received": 3,\n    "packet_loss_percent": 0,\n    "latency_ms": null\n  }\n}'
@@ -346,25 +359,25 @@ else
 fi
 
 FAKE_DIG_MODE=positive run_cli run dns example.com
-assert_output 'dns positive' 0 'DNS status: NOERROR' 'Answers: 2' 'Result: PASS'
+assert_output 'dns positive' 0 'Status DNS: NOERROR' 'Respostas: 2' 'Resultado: PASS'
 
 FAKE_DIG_MODE=nxdomain run_cli run dns nonexistent.example
-assert_output 'dns NXDOMAIN' 3 'DNS status: NXDOMAIN' 'Answers: 0' 'Result: FAIL'
+assert_output 'dns NXDOMAIN' 3 'Status DNS: NXDOMAIN' 'Respostas: 0' 'Resultado: FAIL'
 
 FAKE_DIG_MODE=noanswer run_cli run dns example.com
-assert_output 'dns no answer' 3 'DNS status: NOERROR' 'Answers: 0' 'Result: FAIL'
+assert_output 'dns no answer' 3 'Status DNS: NOERROR' 'Respostas: 0' 'Resultado: FAIL'
 
 FAKE_DIG_MODE=servfail run_cli run dns example.com
-assert_output 'dns SERVFAIL' 3 'DNS status: SERVFAIL' 'Result: FAIL'
+assert_output 'dns SERVFAIL' 3 'Status DNS: SERVFAIL' 'Resultado: FAIL'
 
 FAKE_DIG_MODE=error run_cli run dns example.com
-assert_output 'dns operational error' 1 'Evidence:' 'Result: ERROR'
+assert_output 'dns operational error' 1 'Evidências:' 'Resultado: ERROR'
 
 FAKE_DIG_MODE=unparseable run_cli run dns example.com
-assert_output 'dns unparseable output' 1 'Evidence:' 'Result: ERROR'
+assert_output 'dns unparseable output' 1 'Evidências:' 'Resultado: ERROR'
 
 FAKE_DIG_MODE=positive run_cli run dns example.com --format text
-assert_output 'dns explicit text format' 0 'Evidence:' 'Result: PASS'
+assert_output 'dns explicit text format' 0 'Evidências:' 'Resultado: PASS'
 
 FAKE_DIG_MODE=positive run_cli run dns example.com --format json
 assert_json_output 'dns JSON PASS and contract' 0 \
@@ -372,7 +385,8 @@ assert_json_output 'dns JSON PASS and contract' 0 \
     '"target": {"value": "example.com", "type": "domain"}' \
     '"origin": {"kind": "operator-station"}' '"status": "PASS"' '"exit_code": 0' \
     '"record_type": "A"' '"resolver": "192.0.2.53#53(192.0.2.53)"' \
-    '"dns_status": "NOERROR"' '"answer_count": 2' '"response_time_ms": 12'
+    '"dns_status": "NOERROR"' '"answer_count": 2' '"response_time_ms": 12' \
+    '"error_code": null' '"started_at": "' '"finished_at": "' '"duration_ms": '
 
 FAKE_DIG_MODE=noanswer run_cli run dns example.com --format json
 assert_json_output 'dns JSON no answer' 3 '"status": "FAIL"' '"exit_code": 3' \
@@ -386,7 +400,7 @@ assert_json_output 'dns JSON SERVFAIL' 3 '"status": "FAIL"' '"dns_status": "SERV
 
 FAKE_DIG_MODE=error run_cli run dns example.com --format json
 assert_json_output 'dns JSON operational error' 1 '"status": "ERROR"' '"exit_code": 1' \
-    '"evidence": "dig: simulated operational error"' '"dns_status": null'
+    '"error_code": "COMMAND_FAILED"' '"evidence": "dig: simulated operational error"' '"dns_status": null'
 
 FAKE_DIG_MODE=unparseable run_cli run dns example.com --format json
 assert_json_output 'dns JSON unparseable output' 1 '"status": "ERROR"' '"exit_code": 1' \
@@ -413,22 +427,22 @@ assert_json_output 'DNS uses PTR for IP input' 0 \
 
 FAKE_DIG_MODE=nxdomain FAKE_DIG_EXPECT_PTR=1 run_cli dns 170.83.172.10
 assert_output 'DNS explains missing reverse record' 3 \
-    'IP address: 170.83.172.10' 'Query type: PTR (reverse lookup)' \
-    'No reverse DNS name (PTR record) is published for this IP address.'
+    'Endereço IP: 170.83.172.10' 'Tipo de consulta: PTR (consulta reversa)' \
+    'Não há nome reverso (registro PTR) publicado para este endereço IP.'
 
 run_cli ip
 assert_output 'local and public IP information' 0 \
     'eth0 inet 192.0.2.10/24' 'wlan0 inet6 2001:db8::10/64' \
     'IPv4: 192.0.2.10' 'IPv6: 2001:db8::10' \
-    'Public IP addresses (via ipify)' 'IPv4: 198.51.100.25' 'IPv6: 2001:db8::25' \
-    'api.ipify.org over IPv4' 'api6.ipify.org over IPv6' 'Result: PASS'
+    'Endereços IP públicos (via ipify)' 'IPv4: 198.51.100.25' 'IPv6: 2001:db8::25' \
+    'api.ipify.org via IPv4' 'api6.ipify.org via IPv6' 'Resultado: PASS'
 
 FAKE_CURL_NO_IPV6=1 run_cli ip
 assert_output 'public IPv4 remains available without public IPv6' 0 \
-    'IPv4: 198.51.100.25' 'IPv6: unavailable (no IPv6 response)' 'Result: PASS'
+    'IPv4: 198.51.100.25' 'IPv6: indisponível (sem resposta IPv6)' 'Resultado: PASS'
 
 run_cli ip --no-public
-assert_output 'IP information can skip external lookup' 0 'Public IP lookup: skipped' 'Result: PASS'
+assert_output 'IP information can skip external lookup' 0 'Consulta de IP público ignorada' 'Resultado: PASS'
 
 run_cli ping example.test
 if ((CLI_STATUS == 0)) && [[ ! -e "$NOC_DATA_DIR/tests.db" ]]; then
@@ -438,54 +452,104 @@ else
 fi
 
 run_cli ping example.test --save
-assert_output 'ping optional save' 0 'Result: PASS' 'Saved test ID: 1'
+assert_output 'ping optional save' 0 'Resultado: PASS' 'Teste salvo com ID: 1'
 
 run_cli dns example.com --save
-assert_output 'dns optional save' 0 'Result: PASS' 'Saved test ID: 2'
+assert_output 'dns optional save' 0 'Resultado: PASS' 'Teste salvo com ID: 2'
 
 run_cli test list
 assert_output 'history list' 0 '1' 'ping' '2' 'dns' 'example.com'
 
+LEGACY_DATABASE="$TEMP_ROOT/legacy-tests.db"
+python3 - "$LEGACY_DATABASE" <<'PY'
+import sqlite3
+import sys
+connection = sqlite3.connect(sys.argv[1])
+connection.execute("""CREATE TABLE test_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL,
+    test_type TEXT NOT NULL, origin TEXT NOT NULL, destination TEXT NOT NULL,
+    parameters TEXT NOT NULL, raw_result TEXT NOT NULL,
+    normalized_result TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('PASS','FAIL','ERROR')),
+    duration_ms INTEGER, observations TEXT NOT NULL)""")
+connection.execute("""INSERT INTO test_results VALUES
+    (9,'2026-01-01 12:00:00','ping','local','legacy.example','{}','',
+     '{"status":"PASS"}','PASS',12,'')""")
+connection.commit()
+connection.close()
+PY
+NOC_DATABASE="$LEGACY_DATABASE" run_cli test show 9
+assert_output 'existing pre-timestamp database migrates and remains readable' 0 \
+    'Teste #9' 'legacy.example' 'Status      : PASS'
+
 run_cli test show 1
-assert_output 'history show' 0 'Test #1' 'Destination : example.test' 'Status      : PASS' 'Raw result:'
+assert_output 'history show' 0 'Teste #1' 'Data/hora' 'Destino' 'example.test' 'Status      : PASS' 'Início' 'Fim' 'Resultado bruto:' 'packet_loss_percent' 'latency_ms'
+if [[ "$CLI_STDOUT" =~ [+-][0-9]{2}:[0-9]{2} ]]; then
+    pass_test 'stored timestamps include timezone offset'
+else
+    fail_test 'stored timestamps include timezone offset' 'ISO timestamp with numeric UTC offset'
+fi
 
 run_cli test compare 1 2
-assert_output 'history compare' 0 'ID  TYPE' 'ping' 'dns' 'Status match: yes'
+assert_output 'history compare across test types' 0 'ID  TIPO' 'ping' 'dns' 'Status igual: sim' 'Não há métricas em comum'
 
 BACKUP_FILE="$TEMP_ROOT/noc-tools-backup.json"
 run_cli backup export "$BACKUP_FILE"
-assert_output 'backup export' 0 'Exported 2 test record(s)'
+assert_output 'backup export' 0 'Exportados 2 registro(s) de teste'
 
 NOC_DATA_DIR="$TEMP_ROOT/restored-data" run_cli backup import "$BACKUP_FILE"
-assert_output 'backup import' 0 'Imported 2 test record(s)'
+assert_output 'backup import' 0 'Importados 2 registro(s) de teste'
+
+NOC_DATA_DIR="$TEMP_ROOT/restored-data" run_cli backup import "$BACKUP_FILE"
+assert_output 'repeated backup import skips duplicates' 0 'Importados 0 registro(s) de teste'
 
 NOC_DATA_DIR="$TEMP_ROOT/restored-data" run_cli test list
 assert_output 'backup history restored' 0 'example.test' 'example.com'
 
 run_cli route example.test --save
-assert_output 'route diagnostic and save' 0 'Route diagnostic (traceroute)' 'Result: PASS' 'Saved test ID: 3'
+assert_output 'route diagnostic and save' 0 'Diagnóstico de rota (traceroute)' 'Resultado: PASS' 'Teste salvo com ID: 3'
+
+FAKE_TRACE_ROUTE_MODE=no-destination run_cli route example.test
+assert_output 'route with responding intermediate but missing destination' 3 \
+    'Resultado: FAIL' 'o destino não foi observado na rota' 'não identifica, por si só'
+
+FAKE_TRACE_ROUTE_MODE=prefix-only run_cli route example.test
+assert_output 'route does not confuse destination with longer address prefix' 3 \
+    'Resultado: FAIL' 'o destino não foi observado na rota'
 
 run_cli ping example.test --format json --save
-if ((CLI_STATUS == 0)) && [[ "$CLI_STDOUT" == \{* && "$CLI_STDOUT" == *\} && "$CLI_STDERR" == 'Saved test ID: 4' ]]; then
+if ((CLI_STATUS == 0)) && [[ "$CLI_STDOUT" == \{* && "$CLI_STDOUT" == *\} && "$CLI_STDERR" == 'Teste salvo com ID: 4' ]]; then
     pass_test 'JSON stays clean when saving'
 else
     fail_test 'JSON stays clean when saving' 'JSON document on stdout and saved ID on stderr'
 fi
 
+run_cli test compare 1 4
+assert_output 'ping comparison includes normalized metrics' 0 \
+    'Comparação de métricas' 'Perda de pacotes (%): 0 → 0' 'Latência (ms)' 'média: 2.0 → 2.0'
+
+FAKE_DIG_MODE=noanswer run_cli dns example.com --save
+assert_output 'DNS negative observation can be saved' 3 'Resultado: FAIL' 'Teste salvo com ID: 5'
+
+run_cli test compare 2 5
+assert_output 'DNS comparison includes normalized response metrics' 0 \
+    'Status igual: não' 'Quantidade de respostas DNS: 2 → 0' \
+    'Tempo de resposta DNS (ms): 12 → 7'
+
 run_cli test show 4
-assert_output 'JSON metrics retained in history' 0 '"packet_loss_percent": 0' '"latency_ms"' 'Metrics:'
+assert_output 'JSON metrics retained in history' 0 '"packet_loss_percent": 0' '"latency_ms"' 'Métricas:'
 
 run_cli ip --save
-assert_output 'IP information can be saved' 0 'Saved test ID: 5'
+assert_output 'IP information can be saved' 0 'Teste salvo com ID: 6'
 
 printf '\nTests: %s\n' "$tests"
 printf 'Passed: %s\n' "$passed"
 printf 'Failed: %s\n' "$failed"
 
 if ((failed == 0)); then
-    printf '\nResult: PASS\n'
+    printf '\nResultado: PASS\n'
     exit 0
 fi
 
-printf '\nResult: FAIL\n'
+printf '\nResultado: FAIL\n'
 exit 1

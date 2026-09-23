@@ -84,6 +84,10 @@ print_ping_json() {
     printf '  "origin": {"kind": "operator-station"},\n'
     printf '  "status": "%s",\n' "$status"
     printf '  "exit_code": %s,\n' "$exit_code"
+    printf '  "error_code": %s,\n' "${PING_ERROR_CODE:-null}"
+    printf '  "started_at": "%s",\n' "$PING_STARTED_AT"
+    printf '  "finished_at": "%s",\n' "$(local_timestamp)"
+    printf '  "duration_ms": %s,\n' "$(($(monotonic_milliseconds) - PING_STARTED_MONO))"
     printf '  "evidence": "'
     json_escape "$evidence"
     printf '",\n'
@@ -124,14 +128,19 @@ run_ping_diagnostic() {
     local latency_max=""
     local latency_mdev=""
 
+    PING_STARTED_AT="$(local_timestamp)"
+    PING_STARTED_MONO="$(monotonic_milliseconds)"
+    PING_ERROR_CODE=null
+
     if ! command -v ping >/dev/null 2>&1; then
         if [[ "$format" == "json" ]]; then
+            PING_ERROR_CODE='"DEPENDENCY_MISSING"'
             print_ping_json "$target" "ERROR" 1 "" \
                 "O diagnóstico de ping não pôde ser concluído com confiabilidade." \
                 "A dependência obrigatória ping não está disponível." \
                 "" "" "" "" "" "" ""
         else
-            printf 'Error: required dependency not found: ping.\n' >&2
+            printf 'Erro: dependência obrigatória não encontrada: ping.\n' >&2
         fi
         return 1
     fi
@@ -140,22 +149,23 @@ run_ping_diagnostic() {
     ping_status=$?
 
     if [[ "$format" == "text" ]]; then
-        printf 'NOC Tools Ping Diagnostic\n\n'
-        printf 'Target: %s\n' "$target"
-        printf 'Packets: 3\n\n'
-        printf 'Evidence:\n%s\n' "$ping_output"
+        printf 'Diagnóstico de ping — NOC Tools\n\n'
+        printf 'Destino: %s\n' "$target"
+        printf 'Pacotes: 3\n\n'
+        printf 'Evidências:\n%s\n' "$ping_output"
     fi
 
     if ((ping_status != 0 && ping_status != 1)); then
         if [[ "$format" == "json" ]]; then
+            PING_ERROR_CODE='"COMMAND_FAILED"'
             print_ping_json "$target" "ERROR" 1 "$ping_output" \
                 "O diagnóstico de ping não pôde ser concluído com confiabilidade." \
                 "Falhas operacionais impedem um resultado confiável do diagnóstico." \
                 "" "" "" "" "" "" ""
         else
-            printf '\nResult: ERROR\n\n'
-            printf 'Interpretation:\n'
-            printf 'The ping diagnostic could not be completed reliably.\n'
+            printf '\nResultado: ERROR\n\n'
+            printf 'Interpretação:\n'
+            printf 'Não foi possível concluir o diagnóstico de ping com confiabilidade.\n'
         fi
         return 1
     fi
@@ -165,28 +175,30 @@ run_ping_diagnostic() {
         packet_loss_value=$((10#$packet_loss))
     else
         if [[ "$format" == "json" ]]; then
+            PING_ERROR_CODE='"OUTPUT_PARSE_ERROR"'
             print_ping_json "$target" "ERROR" 1 "$ping_output" \
                 "A saída do diagnóstico de ping não pôde ser interpretada com confiabilidade." \
                 "As informações sobre perda de pacotes são necessárias para classificar o resultado." \
                 "" "" "" "" "" "" ""
         else
-            printf '\nResult: ERROR\n\n'
-            printf 'Interpretation:\n'
-            printf 'The ping diagnostic output could not be interpreted reliably.\n'
+            printf '\nResultado: ERROR\n\n'
+            printf 'Interpretação:\n'
+            printf 'Não foi possível interpretar a saída do ping com confiabilidade.\n'
         fi
         return 1
     fi
 
     if ((packet_loss_value > 100)); then
         if [[ "$format" == "json" ]]; then
+            PING_ERROR_CODE='"OUTPUT_PARSE_ERROR"'
             print_ping_json "$target" "ERROR" 1 "$ping_output" \
                 "A saída do diagnóstico de ping não pôde ser interpretada com confiabilidade." \
                 "As informações sobre perda de pacotes estão fora do intervalo válido." \
                 "" "" "" "" "" "" ""
         else
-            printf '\nResult: ERROR\n\n'
-            printf 'Interpretation:\n'
-            printf 'The ping diagnostic output could not be interpreted reliably.\n'
+            printf '\nResultado: ERROR\n\n'
+            printf 'Interpretação:\n'
+            printf 'Não foi possível interpretar a saída do ping com confiabilidade.\n'
         fi
         return 1
     fi
@@ -211,10 +223,10 @@ run_ping_diagnostic() {
                 "$packets_sent" "$packets_received" "$packet_loss_value" \
                 "$latency_min" "$latency_avg" "$latency_max" "$latency_mdev"
         else
-            printf '\nPacket loss: %s%%\n' "$packet_loss"
-            printf '\nResult: PASS\n\n'
-            printf 'Interpretation:\n'
-            printf 'The target responded to ICMP.\n'
+            printf '\nPerda de pacotes: %s%%\n' "$packet_loss"
+            printf '\nResultado: PASS\n\n'
+            printf 'Interpretação:\n'
+            printf 'O destino respondeu ao ICMP.\n'
         fi
         return 0
     fi
@@ -226,11 +238,11 @@ run_ping_diagnostic() {
             "$packets_sent" "$packets_received" "$packet_loss_value" \
             "$latency_min" "$latency_avg" "$latency_max" "$latency_mdev"
     else
-        printf '\nPacket loss: %s%%\n' "$packet_loss"
-        printf '\nResult: FAIL\n\n'
-        printf 'Interpretation:\n'
-        printf 'Packet loss was detected during the ICMP diagnostic.\n'
-        printf 'This does not necessarily mean the host is offline; ICMP may be filtered.\n'
+        printf '\nPerda de pacotes: %s%%\n' "$packet_loss"
+        printf '\nResultado: FAIL\n\n'
+        printf 'Interpretação:\n'
+        printf 'Foi detectada perda de pacotes durante o diagnóstico ICMP.\n'
+        printf 'Isso não significa necessariamente que o host esteja offline; o ICMP pode ser filtrado.\n'
     fi
     return 3
 }

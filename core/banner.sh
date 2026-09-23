@@ -24,8 +24,8 @@ print_banner() {
 
                     NOC TOOLS
 
-        Open Source Network
-        Troubleshooting Platform
+        Plataforma open source
+        de diagnóstico de redes
 
 ══════════════════════════════════════════════════════════════
 

@@ -42,11 +42,12 @@ PY
 }
 
 record_test_result() {
-    local test_type="$1" destination="$2" status="$3" raw_result="$4" duration_ms="${5:-}" format="${6:-text}"
+    local test_type="$1" destination="$2" status="$3" raw_result="$4" duration_ms="${5:-}" format="${6:-text}" started_at="${7:-}" finished_at="${8:-}"
     export NOC_RECORD_TYPE="$test_type" NOC_RECORD_DESTINATION="$destination"
     export NOC_RECORD_STATUS="$status" NOC_RECORD_RAW="$raw_result"
     export NOC_RECORD_DURATION="$duration_ms"
     export NOC_RECORD_FORMAT="$format"
+    export NOC_RECORD_STARTED="$started_at" NOC_RECORD_FINISHED="$finished_at"
     python3 - "$PROJECT_ROOT/lib/test_repository.py" "$NOC_DATABASE" <<'PY'
 import json
 import os
@@ -61,17 +62,48 @@ payload = {
     "parameters": {"format": os.environ["NOC_RECORD_FORMAT"]},
     "duration_ms": os.environ.get("NOC_RECORD_DURATION") or None,
     "normalized_result": {"status": os.environ["NOC_RECORD_STATUS"]},
+    "started_at": os.environ.get("NOC_RECORD_STARTED") or None,
+    "finished_at": os.environ.get("NOC_RECORD_FINISHED") or None,
 }
+if payload["test_type"] == "ping":
+    payload["parameters"].update({"packet_count": 3, "per_packet_timeout_seconds": 2})
+elif payload["test_type"] == "dns":
+    import ipaddress
+    try:
+        ipaddress.ip_address(payload["destination"])
+        query_type = "PTR"
+    except ValueError:
+        query_type = "A"
+    payload["parameters"].update({"query_type": query_type, "resolver": "system-configured"})
+elif payload["test_type"] == "route":
+    import re
+    tool = re.search(r"Diagnóstico de rota \(([^)]+)\)", payload["raw_result"])
+    payload["parameters"].update({"max_hops": 12, "tool": tool.group(1) if tool else None})
+elif payload["test_type"] == "ip":
+    payload["parameters"].update({"public_lookup": "Consulta de IP público ignorada" not in payload["raw_result"]})
 try:
     parsed = json.loads(payload["raw_result"])
     if isinstance(parsed, dict):
-        payload["normalized_result"] = parsed
+        payload["normalized_result"] = {
+            "status": parsed.get("status", payload["status"]),
+            "exit_code": parsed.get("exit_code"),
+            "error_code": parsed.get("error_code"),
+            "metrics": parsed.get("metrics", {}),
+            "interpretation": parsed.get("interpretation", ""),
+            "limitations": parsed.get("limitations", []),
+        }
 except json.JSONDecodeError:
     pass
+payload["normalized_result"].setdefault("exit_code", {"PASS": 0, "FAIL": 3, "ERROR": 1}[payload["status"]])
+payload["normalized_result"].setdefault("error_code", "DIAGNOSTIC_ERROR" if payload["status"] == "ERROR" else None)
 subprocess.run([sys.executable, sys.argv[1], sys.argv[2], "save", json.dumps(payload)], check=True)
 PY
 }
 
 monotonic_milliseconds() {
     python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)'
+}
+
+local_timestamp() {
+    python3 -c 'from datetime import datetime; print(datetime.now().astimezone().isoformat(timespec="seconds"))'
 }
