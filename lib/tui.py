@@ -20,6 +20,8 @@ ACTIONS = [
     ("Histórico", "list", "Consultar testes armazenados"),
     ("Mostrar teste", "show", "Abrir evidência e resultado"),
     ("Comparar testes", "compare", "Ver diferenças entre execuções"),
+    ("Excluir teste", "delete", "Remover um registro específico do histórico"),
+    ("Limpar histórico", "clear", "Apagar todos os registros salvos"),
     ("Exportar backup", "export", "Levar histórico para outro computador"),
     ("Importar backup", "import", "Adicionar histórico de um arquivo"),
     ("Dependências", "doctor", "Conferir dependências instaladas"),
@@ -113,8 +115,8 @@ def draw_screen(stdscr: curses.window, selected: int, colors: dict[str, int], cl
         pass
     stdscr.erase()
     rows, columns = stdscr.getmaxyx()
-    if rows < 21 or columns < 64:
-        safe_add(stdscr, 0, 0, "NOC Tools precisa de uma janela de pelo menos 64x21.", columns, colors["orange"])
+    if rows < 23 or columns < 64:
+        safe_add(stdscr, 0, 0, "NOC Tools precisa de uma janela de pelo menos 64x23.", columns, colors["orange"])
         safe_add(stdscr, 2, 0, "Aumente o terminal ou pressione q para sair.", columns, colors["muted"])
         stdscr.refresh()
         return
@@ -142,8 +144,10 @@ def draw_screen(stdscr: curses.window, selected: int, colors: dict[str, int], cl
             attr = colors["selected"]
         elif action in {"ping", "dns", "route", "monitor", "ip"}:
             attr = colors["blue"]
-        elif action == "exit":
+        elif action in {"exit", "clear"}:
             attr = colors["red"]
+        elif action == "delete":
+            attr = colors["orange"]
         elif action in {"doctor", "about"}:
             attr = colors["orange"]
         else:
@@ -189,6 +193,8 @@ def draw_screen(stdscr: curses.window, selected: int, colors: dict[str, int], cl
             "list": ["Consulte os testes armazenados localmente.", "Abra um registro para ver evidências e parâmetros."],
             "show": ["Informe o ID numérico do teste salvo.", "Exibe resultado normalizado e evidência coletada."],
             "compare": ["Informe os dois IDs que deseja comparar.", "Compara status e métricas disponíveis nos registros."],
+            "delete": ["Informe o ID do registro a remover.", "A exclusão pede confirmação antes de alterar o histórico."],
+            "clear": ["Remove todos os testes salvos neste computador.", "Será necessário digitar APAGAR para confirmar."],
             "export": ["Escolha onde criar o arquivo de backup.", "Leve o arquivo para restaurar o histórico em outro PC."],
             "import": ["Informe o caminho do arquivo JSON de backup.", "A importação preserva registros existentes."],
             "doctor": ["Verifica as ferramentas disponíveis neste sistema.", "Não instala pacotes nem altera configurações."],
@@ -375,6 +381,15 @@ def action_command(stdscr: curses.window, colors: dict[str, int], action: str) -
         first = prompt(stdscr, colors, "Primeiro ID:")
         second = prompt(stdscr, colors, "Segundo ID:")
         return ["test", "compare", first, second] if first and second else None
+    if action == "delete":
+        test_id = prompt(stdscr, colors, "ID do teste que deseja excluir:")
+        if not test_id:
+            return None
+        answer = prompt(stdscr, colors, f"Digite SIM para excluir o teste #{test_id}:")
+        return ["test", "delete", test_id, "--yes"] if answer == "SIM" else None
+    if action == "clear":
+        answer = prompt(stdscr, colors, "Digite APAGAR para remover todo o histórico:")
+        return ["test", "clear", "--confirm", "APAGAR"] if answer == "APAGAR" else None
     if action in {"export", "import"}:
         path = prompt(stdscr, colors, "Caminho do arquivo:")
         verb = "export" if action == "export" else "import"

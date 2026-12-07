@@ -55,6 +55,8 @@ Comandos diretos:
 ./noc.sh test list
 ./noc.sh test show <id>
 ./noc.sh test compare <id1> <id2>
+./noc.sh test delete <id>
+./noc.sh test clear
 ./noc.sh backup export noc-tools-backup.json
 ./noc.sh backup import noc-tools-backup.json
 ```
@@ -88,6 +90,8 @@ Usa `traceroute` ou `tracepath`, com limite padrão de 30 saltos, sem alterar ro
 ## Histórico e comparação
 
 Cada registro guarda ID, data/hora com offset local explícito, tipo, origem, destino, parâmetros, saída bruta, resultado normalizado, status, duração e observações. `show` exibe evidência e métricas. `compare` apresenta status e métricas em comum (por exemplo, perda e latência de ping ou dados da consulta DNS). Registros antigos continuam legíveis; os horários históricos sem offset não podem ser corrigidos retroativamente.
+
+`test delete <id>` remove um único registro após confirmação. `test clear` remove todo o histórico somente depois de digitar `APAGAR`. Em automações não interativas, use explicitamente `test delete <id> --yes` ou `test clear --confirm APAGAR`; revise o destino de dados antes de usar essas opções.
 
 ## Contrato operacional
 

@@ -5,6 +5,7 @@ import ipaddress
 import re
 import sqlite3
 import sys
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
@@ -86,58 +87,77 @@ def record_fingerprint(record):
     return hashlib.sha256(json.dumps(canonical, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def open_database(database):
+    Path(database).parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(database, timeout=10)
+    connection.row_factory = sqlite3.Row
+    try:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            initialize_schema(connection)
+        return connection
+    except Exception:
+        connection.close()
+        raise
+
+
+def initialize_schema(connection):
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS test_results (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL,
+            test_type TEXT NOT NULL,
+            origin TEXT NOT NULL,
+            destination TEXT NOT NULL,
+            parameters TEXT NOT NULL,
+            raw_result TEXT NOT NULL,
+            normalized_result TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('PASS','FAIL','ERROR')),
+            duration_ms INTEGER,
+            observations TEXT NOT NULL,
+            started_at TEXT,
+            finished_at TEXT
+        )"""
+    )
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(test_results)")}
+    for column in ("started_at", "finished_at"):
+        if column not in columns:
+            connection.execute(f"ALTER TABLE test_results ADD COLUMN {column} TEXT")
+
+
+def insert_result(connection, payload):
+    finished_at = payload.get("finished_at") or local_timestamp()
+    started_at = payload.get("started_at") or finished_at
+    normalized = payload.get("normalized_result")
+    if not normalized or "metrics" not in normalized:
+        normalized = normalized_record(
+            payload["test_type"], payload["destination"],
+            payload.get("raw_result", ""), payload["status"]
+        )
+    timestamp = payload.get("timestamp") or finished_at
+    cursor = connection.execute(
+        """INSERT INTO test_results
+        (timestamp,test_type,origin,destination,parameters,raw_result,
+         normalized_result,status,duration_ms,observations,started_at,finished_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (timestamp, payload["test_type"], payload.get("origin", "local"),
+         payload["destination"], json.dumps(payload.get("parameters", {})),
+         payload.get("raw_result", ""),
+         json.dumps(normalized),
+         payload["status"], payload.get("duration_ms"),
+         payload.get("observations", ""), started_at, finished_at),
+    )
+    return cursor.lastrowid
+
+
 def main():
     if len(sys.argv) < 3:
         raise SystemExit("usage: test_repository.py <database> <operation> [json]")
     database, operation = sys.argv[1:3]
     payload = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
-    Path(database).parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(database) as connection:
-        connection.row_factory = sqlite3.Row
-        connection.execute(
-            """CREATE TABLE IF NOT EXISTS test_results (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp TEXT NOT NULL,
-                test_type TEXT NOT NULL,
-                origin TEXT NOT NULL,
-                destination TEXT NOT NULL,
-                parameters TEXT NOT NULL,
-                raw_result TEXT NOT NULL,
-                normalized_result TEXT NOT NULL,
-                status TEXT NOT NULL CHECK(status IN ('PASS','FAIL','ERROR')),
-                duration_ms INTEGER,
-                observations TEXT NOT NULL,
-                started_at TEXT,
-                finished_at TEXT
-            )"""
-        )
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(test_results)")}
-        for column in ("started_at", "finished_at"):
-            if column not in columns:
-                connection.execute(f"ALTER TABLE test_results ADD COLUMN {column} TEXT")
+    with closing(open_database(database)) as connection, connection:
         if operation == "save":
-            finished_at = payload.get("finished_at") or local_timestamp()
-            started_at = payload.get("started_at") or finished_at
-            normalized = payload.get("normalized_result")
-            if not normalized or "metrics" not in normalized:
-                normalized = normalized_record(
-                    payload["test_type"], payload["destination"],
-                    payload.get("raw_result", ""), payload["status"]
-                )
-            timestamp = payload.get("timestamp") or finished_at
-            cursor = connection.execute(
-                """INSERT INTO test_results
-                (timestamp,test_type,origin,destination,parameters,raw_result,
-                 normalized_result,status,duration_ms,observations,started_at,finished_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (timestamp, payload["test_type"], payload.get("origin", "local"),
-                 payload["destination"], json.dumps(payload.get("parameters", {})),
-                 payload.get("raw_result", ""),
-                 json.dumps(normalized),
-                 payload["status"], payload.get("duration_ms"),
-                 payload.get("observations", ""), started_at, finished_at),
-            )
-            print(cursor.lastrowid)
+            print(insert_result(connection, payload))
         elif operation == "list":
             rows = connection.execute(
                 "SELECT id,timestamp,test_type,origin,destination,status,duration_ms "
@@ -152,6 +172,13 @@ def main():
             result["parameters"] = json.loads(result["parameters"])
             result["normalized_result"] = json.loads(result["normalized_result"])
             print(json.dumps(result))
+        elif operation == "delete":
+            cursor = connection.execute("DELETE FROM test_results WHERE id = ?", (int(payload["id"]),))
+            print(cursor.rowcount)
+        elif operation == "clear":
+            count = connection.execute("SELECT COUNT(*) FROM test_results").fetchone()[0]
+            connection.execute("DELETE FROM test_results")
+            print(count)
         elif operation == "compare":
             rows = connection.execute(
                 "SELECT * FROM test_results WHERE id IN (?,?) ORDER BY CASE id WHEN ? THEN 0 ELSE 1 END",

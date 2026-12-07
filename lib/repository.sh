@@ -16,6 +16,14 @@ show_test_result() {
     python3 "$PROJECT_ROOT/lib/test_repository.py" "$NOC_DATABASE" show "{\"id\":$1}"
 }
 
+delete_test_result() {
+    python3 "$PROJECT_ROOT/lib/test_repository.py" "$NOC_DATABASE" delete "{\"id\":$1}"
+}
+
+clear_test_results() {
+    python3 "$PROJECT_ROOT/lib/test_repository.py" "$NOC_DATABASE" clear
+}
+
 compare_test_results() {
     python3 "$PROJECT_ROOT/lib/test_repository.py" "$NOC_DATABASE" compare "{\"id1\":$1,\"id2\":$2}"
 }

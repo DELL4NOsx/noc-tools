@@ -575,6 +575,49 @@ assert_output 'custom ping count is saved in history' 0 'Pacotes: 7' 'Teste salv
 run_cli test show 7
 assert_output 'stored ping parameters retain selected count' 0 '"packet_count": 7'
 
+run_cli test delete 7
+if ((CLI_STATUS == 2)) && [[ "$CLI_STDERR" == *'test delete <id> --yes'* ]]; then
+    pass_test 'history deletion requires explicit confirmation in non-interactive mode'
+else
+    fail_test 'history deletion requires explicit confirmation in non-interactive mode' 'exit 2 with explicit confirmation guidance'
+fi
+
+run_cli test delete 7 --yes
+assert_output 'delete one history record' 0 'Teste #7 removido do histórico.'
+
+run_cli test show 7
+if ((CLI_STATUS == 4)) && [[ "$CLI_STDERR" == *'Teste não encontrado: 7'* ]]; then
+    pass_test 'deleted record is no longer available'
+else
+    fail_test 'deleted record is no longer available' 'exit 4 and a not-found message on stderr'
+fi
+
+run_cli test list
+assert_output 'deleting one record preserves other history' 0 'example.test' 'example.com'
+
+run_cli test clear
+if ((CLI_STATUS == 2)) && [[ "$CLI_STDERR" == *'test clear --confirm APAGAR'* ]]; then
+    pass_test 'clear history requires explicit confirmation in non-interactive mode'
+else
+    fail_test 'clear history requires explicit confirmation in non-interactive mode' 'exit 2 with explicit confirmation guidance'
+fi
+
+run_cli test clear --confirm WRONG
+if ((CLI_STATUS == 2)); then
+    pass_test 'incorrect clear confirmation is rejected'
+else
+    fail_test 'incorrect clear confirmation is rejected' 'exit 2'
+fi
+
+run_cli test list
+assert_output 'rejected clear confirmation preserves history' 0 'example.test' 'example.com'
+
+run_cli test clear --confirm APAGAR
+assert_output 'confirmed clear removes all history' 0 'Histórico limpo: 6 teste(s) removido(s).'
+
+run_cli test list
+assert_output 'history is empty after confirmed clear' 0 'ID  DATA/HORA'
+
 run_cli monitor
 if ((CLI_STATUS == 2)) && [[ "$CLI_STDERR" == *'terminal interativo'* ]]; then
     pass_test 'traffic monitor explains interactive-terminal requirement'

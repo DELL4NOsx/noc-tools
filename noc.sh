@@ -59,6 +59,8 @@ print_help() {
     printf '                         Rastrear o caminho de rede\n'
     printf '  test list             Listar diagnósticos armazenados\n'
     printf '  test show <id>        Exibir um diagnóstico armazenado\n'
+    printf '  test delete <id>      Excluir um diagnóstico (pede confirmação)\n'
+    printf '  test clear            Apagar todo o histórico (confirmação explícita)\n'
     printf '  test compare <id1> <id2>  Comparar dois diagnósticos\n'
     printf '  backup export <arquivo>  Exportar histórico para transferência\n'
     printf '  backup import <arquivo>  Importar histórico sem substituir testes existentes\n'
@@ -187,6 +189,7 @@ interactive_menu() {
         printf '  %s[5]%s Listar    %s[6]%s Detalhes    %s[7]%s Comparar    %s[8]%s Exportar\n' \
             "$cyan" "$reset" "$cyan" "$reset" "$cyan" "$reset" "$cyan" "$reset"
         printf '  %s[9]%s Importar backup\n' "$cyan" "$reset"
+        printf '  %s[13]%s Excluir teste    %s[14]%s Limpar histórico\n' "$orange" "$reset" "$red" "$reset"
         printf '%s└───────────────────────────────────────────────────────────┘%s\n' "$muted" "$reset"
         printf '\n%s[10]%s Verificar dependências   %s[11]%s Sobre e versão   %s[0]%s Sair\n\n' \
             "$orange" "$reset" "$orange" "$reset" "$red" "$reset"
@@ -238,6 +241,13 @@ interactive_menu() {
             else
                 menu_run backup import "$backup_file"
             fi
+            ;;
+        13)
+            read -e -r -p 'ID do teste a excluir: ' test_id || return 0
+            menu_run test delete "$test_id"
+            ;;
+        14)
+            menu_run test clear
             ;;
         10)
             menu_run doctor
@@ -378,6 +388,53 @@ test)
         }
         python3 "$PROJECT_ROOT/lib/present_result.py" show <<<"$show_json"
         ;;
+    delete)
+        if [[ $# -eq 4 && "$4" == --yes && "$3" =~ ^[0-9]+$ ]]; then
+            : # Explicit non-interactive confirmation.
+        elif [[ $# -eq 3 && "$3" =~ ^[0-9]+$ ]]; then
+            if [[ ! -t 0 ]]; then
+                print_usage_error 'exclusão requer terminal para confirmar; em automações use explicitamente: test delete <id> --yes.'
+                exit 2
+            fi
+            read -r -p "Excluir o teste #$3 do histórico? [s/N]: " delete_answer
+            case "$delete_answer" in
+            s | S | sim | SIM) ;;
+            *)
+                printf 'Exclusão cancelada.\n'
+                exit 0
+                ;;
+            esac
+        else
+            print_usage_error 'uso: noc.sh test delete <id> [--yes].'
+            exit 2
+        fi
+        deleted_count=$(delete_test_result "$3") || exit 1
+        if ((deleted_count == 0)); then
+            printf 'Teste não encontrado: %s\n' "$3" >&2
+            exit 4
+        fi
+        printf 'Teste #%s removido do histórico.\n' "$3"
+        ;;
+    clear)
+        if [[ $# -eq 4 && "$3" == --confirm && "$4" == APAGAR ]]; then
+            : # Explicit non-interactive confirmation.
+        elif [[ $# -eq 2 ]]; then
+            if [[ ! -t 0 ]]; then
+                print_usage_error 'limpeza total requer confirmação; em automações use explicitamente: test clear --confirm APAGAR.'
+                exit 2
+            fi
+            read -r -p 'Isso excluirá TODO o histórico. Digite APAGAR para confirmar: ' clear_answer
+            if [[ "$clear_answer" != APAGAR ]]; then
+                printf 'Limpeza cancelada; o histórico foi mantido.\n'
+                exit 0
+            fi
+        else
+            print_usage_error 'uso: noc.sh test clear [--confirm APAGAR].'
+            exit 2
+        fi
+        cleared_count=$(clear_test_results) || exit 1
+        printf 'Histórico limpo: %s teste(s) removido(s).\n' "$cleared_count"
+        ;;
     compare)
         if [[ $# -ne 4 || ! "$3" =~ ^[0-9]+$ || ! "$4" =~ ^[0-9]+$ ]]; then
             print_usage_error 'uso: noc.sh test compare <id1> <id2>.'
@@ -390,7 +447,7 @@ test)
         python3 "$PROJECT_ROOT/lib/present_result.py" compare <<<"$compare_json"
         ;;
     *)
-        print_usage_error 'uso: noc.sh test {list|show|compare}.'
+        print_usage_error 'uso: noc.sh test {list|show|delete|clear|compare}.'
         exit 2
         ;;
     esac

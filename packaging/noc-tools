@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+
+umask 077
+state_dir="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}/noc-tools"
+mkdir -p -- "$state_dir"
+exec 9>"$state_dir/desktop.lock"
+if ! flock -n 9; then
+    exec xdg-open http://127.0.0.1:8765/ 9>&-
+fi
+
+exec python3 /usr/lib/noc-tools/web/server.py --open-browser --github-updates

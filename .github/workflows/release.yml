@@ -1,0 +1,51 @@
+name: Preparar release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir versão
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("web/releases.json"))["current"])')"
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Validar e empacotar
+        run: |
+          ./tests/smoke.sh
+          node --check web/app.js
+          bash packaging/build-deb.sh dist
+          dpkg-deb -x dist/*.deb "$RUNNER_TEMP/noc-tools"
+          python3 "$RUNNER_TEMP/noc-tools/usr/lib/noc-tools/web/server.py" --help
+          (cd dist && sha256sum ./*.deb noc-tools-updates.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noc-tools-release
+          path: dist/
+          if-no-files-found: error
+
+  draft:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: noc-tools-release
+          path: dist/
+      - name: Criar rascunho no GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          flags=(--draft --verify-tag --generate-notes)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/*

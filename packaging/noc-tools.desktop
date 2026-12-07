@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=NOC Tools
+Comment=Diagnósticos de rede na sua estação
+Exec=noc-tools
+Icon=noc-tools
+Terminal=false
+Categories=Network;

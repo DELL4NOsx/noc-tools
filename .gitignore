@@ -40,6 +40,8 @@ tmp/
 
 # macOS
 .DS_Store
+/dist/
+__pycache__/
 
 # Windows
 Thumbs.db

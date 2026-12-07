@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="NOC Tools reúne diagnósticos de rede e evidências para ordens de serviço.">
+  <title>NOC Tools — Diagnóstico na sua estação</title>
+  <style>
+    :root { color-scheme: dark; background: #111b29; color: #e9f2ff; font: 17px/1.6 system-ui, sans-serif; }
+    body { margin: 0; }
+    main { width: min(44rem, calc(100% - 3rem)); margin: clamp(2rem, 10vw, 7rem) auto; }
+    h1 { font-size: clamp(2.6rem, 8vw, 4.6rem); letter-spacing: -.05em; line-height: 1; margin: 0; }
+    h1 span { color: #44dbc5; }
+    h2 { font-size: 1.2rem; margin: 0; }
+    p { color: #b7c8dd; }
+    a { color: #64e6d2; text-underline-offset: .18em; }
+    .actions { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin: 1.5rem 0; }
+    .primary { background: #44dbc5; color: #102020; border-radius: .4rem; padding: .5rem .9rem; text-decoration: none; font-weight: 700; }
+    section { border-top: 1px solid #31435a; padding-top: 1.25rem; margin-top: 2rem; }
+    ol { padding-left: 1.5rem; }
+    li + li { margin-top: .3rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>NOC<span>Tools</span></h1>
+    <p>Execute Ping, Traceroute, MTR e DNS a partir da sua estação. Compare resultados e exporte evidências para anexar à O.S.</p>
+    <nav class="actions" aria-label="Links do projeto">
+      <a class="primary" href="https://github.com/DELL4NOsx/noc-tools/releases">Ver versões e downloads</a>
+      <a href="https://github.com/DELL4NOsx/noc-tools">Código-fonte</a>
+    </nav>
+    <section aria-labelledby="install">
+      <h2 id="install">Linux Mint e Ubuntu</h2>
+      <ol>
+        <li>Baixe o arquivo <code>.deb</code> da versão que você quer usar.</li>
+        <li>Abra o arquivo no instalador de pacotes da sua distribuição.</li>
+        <li>Procure por <strong>NOC Tools</strong> no menu e abra o aplicativo.</li>
+      </ol>
+      <p>O painel <strong>Atualizações</strong> mostra as notas das versões estáveis publicadas. Você escolhe quando instalar uma nova versão.</p>
+    </section>
+  </main>
+</body>
+</html>

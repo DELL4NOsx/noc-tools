@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="noc-version" content="__NOC_WEB_VERSION__">
+  <title>NOC Tools | Diagnóstico e evidências</title>
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a href="#" class="brand" aria-label="NOC Tools, início">NOC<span>Tools</span></a>
+    <div class="header-network">
+      <div class="network-caption" title="Consulta automática via ipify e RIPEstat"><span class="origin-dot" aria-hidden="true"></span>Saída pública do servidor</div>
+      <dl id="network-values" aria-label="Identidade pública do servidor" hidden></dl>
+      <span id="network-status" class="network-status" role="status">Consultando IPv4, IPv6 e ASN…</span>
+      <button id="network-lookup" class="text-button" type="button" hidden>Tentar novamente</button>
+    </div>
+    <div class="header-actions">
+      <label class="theme-select">Tema
+        <select id="theme-picker" aria-label="Tema da interface">
+          <option value="dark">Escuro</option>
+          <option value="light">Claro</option>
+          <option value="system">Sistema</option>
+        </select>
+      </label>
+      <button id="updates-button" class="secondary" type="button">Atualizações <span id="updates-dot" hidden aria-label="Atualização disponível"></span></button>
+      <button id="header-history" class="secondary" type="button" data-show="history" hidden>Histórico local</button>
+      <button id="header-log" class="secondary" type="button">Evidências da sessão <span id="header-count" hidden></span></button>
+    </div>
+  </header>
+  <div class="layout">
+    <aside><nav id="navigation" aria-label="Ferramentas"></nav></aside>
+    <main id="main">
+      <section id="overview" aria-labelledby="overview-title">
+        <div class="overview-heading">
+          <div>
+            <h1 id="overview-title">Ferramentas de rede</h1>
+            <p class="intro">Execute testes e reúna evidências para a O.S.</p>
+          </div>
+          <label for="tool-search">Buscar ferramenta
+            <input id="tool-search" type="search" placeholder="Ex.: DNS, IPv6, MTR">
+          </label>
+        </div>
+        <div id="catalog"></div>
+        <p id="catalog-empty" class="empty" role="status" hidden>Nenhuma ferramenta encontrada.</p>
+      </section>
+      <section id="diagnostic" hidden aria-labelledby="tool-title">
+        <button type="button" class="text-button back" data-show="overview">← Todas as ferramentas</button>
+        <h1 id="tool-title"></h1>
+        <p id="tool-description" class="intro"></p>
+        <form class="panel">
+          <div id="fields" class="fields"></div>
+          <div class="actions"><button class="primary" type="submit">Executar teste</button><span id="activity" role="status"></span></div>
+        </form>
+        <div id="result" class="panel" hidden aria-live="polite"></div>
+      </section>
+      <section id="session" hidden aria-labelledby="session-title">
+        <button type="button" class="text-button back" data-show="overview">← Todas as ferramentas</button>
+        <h1 id="session-title">Evidências da sessão</h1>
+        <p class="intro">Selecione os testes, informe a O.S. e salve ou exporte as evidências.</p>
+        <dl id="session-stats" class="stats" hidden>
+          <div><dt>Testes nesta sessão</dt><dd id="total">0</dd></div>
+          <div><dt>Confirmados · PASS</dt><dd id="pass-total" data-state="PASS">0</dd></div>
+          <div><dt>Resultado negativo · FAIL</dt><dd id="fail-total" data-state="FAIL">0</dd></div>
+          <div><dt>Falhas de execução · ERROR</dt><dd id="error-total" data-state="ERROR">0</dd></div>
+        </dl>
+        <div class="panel">
+          <div class="fields context">
+            <label for="reference">O.S. ou referência (opcional)<input id="reference" maxlength="100" placeholder="Ex.: OS-12345"></label>
+            <label for="notes">Observação da equipe (opcional)<input id="notes" maxlength="500" placeholder="Ex.: testes realizados após normalização"></label>
+          </div>
+          <div class="actions">
+            <button id="save-history" type="button" class="primary" hidden disabled>Salvar selecionados</button>
+            <button id="export-txt" type="button" class="secondary" disabled>Baixar TXT</button>
+            <button id="export-json" type="button" class="secondary" disabled>Baixar JSON</button>
+            <button id="copy-session" type="button" class="secondary" disabled>Copiar evidências</button>
+            <span id="export-status" role="status"></span>
+          </div>
+        </div>
+        <div id="session-list"></div>
+      </section>
+      <section id="history" hidden aria-labelledby="history-title">
+        <button type="button" class="text-button back" data-show="overview">← Todas as ferramentas</button>
+        <h1 id="history-title">Histórico local</h1>
+        <p class="intro">Recupere os testes salvos neste PC e compare duas medições.</p>
+        <div class="panel">
+          <form id="history-search-form" class="context fields">
+            <label for="history-search">Buscar por destino ou O.S.
+              <input id="history-search" type="search" maxlength="254" placeholder="Ex.: OS-12345">
+            </label>
+            <button class="secondary" type="submit">Buscar</button>
+          </form>
+          <div class="actions">
+            <button id="history-compare" type="button" class="secondary" disabled>Comparar selecionados</button>
+            <span id="history-status" role="status"></span>
+          </div>
+          <div id="history-list"></div>
+          <button id="history-more" type="button" class="secondary" hidden>Carregar mais</button>
+        </div>
+        <div id="history-detail" class="panel" hidden></div>
+      </section>
+    </main>
+  </div>
+  <dialog id="updates-dialog" aria-labelledby="updates-title">
+    <div class="result-heading">
+      <h2 id="updates-title">Atualizações</h2>
+      <form method="dialog"><button class="secondary" type="submit">Fechar</button></form>
+    </div>
+    <p id="updates-status" class="intro" role="status"></p>
+    <div id="updates-releases"></div>
+    <div class="actions" id="updates-actions" hidden>
+      <a id="download-update" class="primary" target="_blank" rel="noopener noreferrer" hidden>Baixar atualização</a>
+      <button id="reload-update" class="primary" type="button" hidden>Atualizar página</button>
+      <button id="updates-evidence" class="secondary" type="button" hidden>Ver evidências</button>
+    </div>
+  </dialog>
+  <footer>NOC Tools <span>·</span> Diagnóstico somente leitura <span id="footer-version"></span></footer>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "current": "0.2.0-dev.2",
+  "releases": [
+    {
+      "version": "0.2.0-dev.2",
+      "title": "Instalação compatível com as duas variantes do MTR",
+      "notes": [
+        "O pacote aceita o mtr ou o mtr-tiny já instalado na estação."
+      ]
+    },
+    {
+      "version": "0.2.0-dev.1",
+      "title": "DNS comparativo e ficha da estação",
+      "notes": [
+        "Compare até quatro resolvedores DNS e salve o resultado como uma evidência.",
+        "Veja hostname, gateways e resolvedores configurados em Meu IP.",
+        "Escolha tema escuro, claro ou o padrão do sistema.",
+        "Acompanhe versões e notas no painel de atualizações."
+      ]
+    }
+  ]
+}
