@@ -88,7 +88,8 @@ class History:
         with closing(open_database(self.database)) as connection:
             rows = connection.execute(
                 """SELECT id, timestamp, test_type, origin, destination, status,
-                          json_extract(parameters, '$.referencia_os') AS reference
+                          json_extract(parameters, '$.referencia_os') AS reference,
+                          json_extract(normalized_result, '$.error_code') AS error_code
                    FROM test_results
                    WHERE (? IS NULL OR id < ?)
                      AND (? = '' OR instr(lower(destination), lower(?)) > 0

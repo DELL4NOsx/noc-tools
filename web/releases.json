@@ -1,6 +1,68 @@
 {
-  "current": "0.2.0-dev.2",
+  "current": "0.2.0-dev.9",
+  "package": "noc-tools_all.deb",
   "releases": [
+    {
+      "version": "0.2.0-dev.9",
+      "title": "Coleta mais legível e proteção do histórico",
+      "notes": [
+        "O gráfico mantém a faixa habitual legível e destaca picos acima da escala.",
+        "O MTR mostra o essencial primeiro e mantém os IPs em uma linha.",
+        "O servidor valida o Host e o formato do corpo. Backups verificam a integridade e preservam arquivos existentes."
+      ]
+    },
+    {
+      "version": "0.2.0-dev.8",
+      "title": "Medições de rede em tempo real",
+      "notes": [
+        "Veja pacotes e latência do Ping e da Série ICMP enquanto o teste roda.",
+        "Acompanhe saltos do Traceroute e respostas do MTR assim que forem observados.",
+        "Use o modo contínuo no Ping ou no MTR e clique em Parar para guardar a coleta parcial."
+      ]
+    },
+    {
+      "version": "0.2.0-dev.7",
+      "title": "Formulários alinhados e preenchimento rápido",
+      "notes": [
+        "Use atalhos para preencher destinos e resolvedores de teste.",
+        "O Ping aceita de 1 a 100 pacotes, com atalhos para as contagens mais usadas.",
+        "Os campos de seleção e digitação usam a mesma altura e seguem o tema."
+      ]
+    },
+    {
+      "version": "0.2.0-dev.6",
+      "title": "Layout, temas e teste de portas UDP",
+      "notes": [
+        "Abra Como funciona para ver a explicação de cada ferramenta e seção.",
+        "Use a ferramenta Portas TCP/UDP para testar um destino por vez.",
+        "Escolha Azul oceano, Verde floresta, Roxo aurora ou Areia no seletor de tema."
+      ]
+    },
+    {
+      "version": "0.2.0-dev.5",
+      "title": "Janela própria do NOC Tools",
+      "notes": [
+        "Abra o NOC Tools pelo menu para usar uma janela própria, com ícone no painel.",
+        "Use Abrir no navegador para continuar no modo web local."
+      ]
+    },
+    {
+      "version": "0.2.0-dev.4",
+      "title": "Recuperação das evidências ao recarregar",
+      "notes": [
+        "Os resultados, a seleção e os dados da O.S. são restaurados ao recarregar a mesma aba.",
+        "O navegador alerta antes de sair com testes ou evidências pendentes."
+      ]
+    },
+    {
+      "version": "0.2.0-dev.3",
+      "title": "Instalação e atualização simplificadas",
+      "notes": [
+        "Baixe o instalador diretamente pelo painel de atualizações.",
+        "Reinicie o NOC Tools pela própria interface após instalar uma nova versão.",
+        "As evidências começam desmarcadas e podem ser selecionadas ou desmarcadas em conjunto."
+      ]
+    },
     {
       "version": "0.2.0-dev.2",
       "title": "Instalação compatível com as duas variantes do MTR",

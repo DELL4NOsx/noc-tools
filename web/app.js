@@ -14,22 +14,52 @@ const tools = {
   dns: ["DNS", "◎", "Consulte registros no resolvedor escolhido."],
   "dns-compare": ["DNS comparativo", "≋", "Compare respostas de até quatro resolvedores na mesma tela."],
   http: ["HTTP / TLS", "◇", "Verifique resposta HTTP, redirecionamento e validação TLS."],
-  tcp: ["Porta TCP", "⊡", "Verifique se uma porta específica aceita conexão."],
+  tcp: ["Porta TCP", "⊡", "Verifique uma porta por vez, via TCP ou UDP."],
+  udp: ["Porta UDP", "⊡", "Envie uma sonda e veja se a porta UDP responde."],
   ip: ["Meu IP", "▤", "Confira interfaces, endereços, rotas padrão e DNS da estação."],
   cidr: ["Calculadora IP", "⊞", "Calcule redes, divida blocos ou converta intervalos em CIDR."],
   extract: ["Extrator de IP", "⌗", "Extraia e deduplique IPv4 e IPv6 de um texto."],
 };
 
+const toolHelp = {
+  ping: "Mede latência e perda com ICMP. Alguns destinos bloqueiam ICMP e continuam acessíveis por outros protocolos.",
+  route: "Mostra os saltos que responderam no caminho até o destino. Um salto sem resposta ainda pode estar encaminhando tráfego.",
+  mtr: "Combina traceroute com medições por salto. Compare a perda intermediária com a perda no destino antes de concluir que há falha.",
+  series: "Envia dez sondas ICMP seguidas. Use a sequência para observar variações de latência e perdas durante uma janela curta.",
+  mtu: "Envia ICMP IPv4 com o bit de não fragmentar. Uma resposta confirma que o tamanho indicado passou pelo caminho testado.",
+  bgp: "Consulta um prefixo na tabela BGP do coletor FRRouting. Também permite simular o laboratório ou interpretar uma captura do Arelion.",
+  dns: "Consulta um registro DNS no resolvedor escolhido. Em Auto, o tipo é definido pelo destino, como PTR para um endereço IP.",
+  "dns-compare": "Consulta o mesmo registro em até quatro resolvedores e compara os registros retornados, ignorando a ordem e o TTL.",
+  http: "Verifica a resposta do serviço web. Em HTTPS, também mostra a validação TLS feita pela estação.",
+  tcp: "Tenta uma conexão TCP no IP e na porta informados. Um handshake confirma a conexão. Tempo excedido indica que a conexão não foi concluída.",
+  udp: "Envia um datagrama vazio para um IP e uma porta. Resposta confirma comunicação. Silêncio é inconclusivo. Para validar um serviço como DNS, use o diagnóstico do próprio protocolo.",
+  ip: "Mostra endereços, interfaces, rota padrão e DNS da estação. Ative a consulta pública para ver também os IPs vistos da internet.",
+  cidr: "Calcula os limites de uma rede, divide um prefixo ou converte um intervalo de endereços em blocos CIDR.",
+  extract: "Identifica IPv4 e IPv6 em um texto, elimina repetições e organiza os endereços encontrados.",
+};
+
+const publicResolvers = ["8.8.8.8", "1.1.1.1", "9.9.9.9"];
+const pingCounts = [3, 10, 25, 50, 100].map(String);
+
 const byId = (id) => document.getElementById(id);
+const compactMenu = matchMedia("(max-width: 700px)");
+const toolMenu = byId("tool-menu");
+toolMenu.open = !compactMenu.matches;
+compactMenu.addEventListener("change", () => { toolMenu.open = !compactMenu.matches; });
 const sections = ["overview", "diagnostic", "session", "history"];
 const localHistory = ["127.0.0.1", "localhost"].includes(location.hostname);
+const sessionKey = "noc-tools-evidence-v1";
 const entries = [];
 const latest = new Map();
 const pending = new Set();
+const liveStates = new Map();
+const liveTools = new Set(["ping", "series", "route", "mtr"]);
+let tableSerial = 0;
 const messages = new Map();
 const drafts = new Map();
 let currentTool = "";
 let savingHistory = false;
+let restartingApp = false;
 let historyCursor = null;
 let historySearch = "";
 let historyRows = [];
@@ -58,10 +88,14 @@ function badge(status) {
   return element;
 }
 
+function displayStatus(result) {
+  return result.error_code === "udp_no_response" ? "Inconclusivo" : result.status;
+}
+
 function openSection(section) {
   for (const id of sections) byId(id).hidden = id !== section;
   for (const item of document.querySelectorAll(".nav-tool")) {
-    if (section === "diagnostic" && item.dataset.tool === currentTool) {
+    if (section === "diagnostic" && item.dataset.tool === (currentTool === "udp" ? "tcp" : currentTool)) {
       item.setAttribute("aria-current", "true");
     } else {
       item.removeAttribute("aria-current");
@@ -82,15 +116,19 @@ function buildCatalog() {
     const cards = node("div", null, "cards");
     group.append(node("h2", name), cards);
     for (const key of keys) {
-      const [title, icon, description] = tools[key];
-      const nav = button(null, "nav-tool", () => openTool(key));
+      const [toolTitle, icon, description] = tools[key];
+      const title = key === "tcp" ? "Portas TCP/UDP" : toolTitle;
+      const nav = button(null, "nav-tool", () => {
+        if (compactMenu.matches) toolMenu.open = false;
+        openTool(key);
+      });
       nav.dataset.tool = key;
       const symbol = node("span", icon, "icon");
       symbol.setAttribute("aria-hidden", "true");
       nav.append(symbol, node("span", title));
       links.append(nav);
       const card = button(null, "card", () => openTool(key));
-      card.dataset.search = [title, description, name].join(" ").toLocaleLowerCase("pt-BR");
+      card.dataset.search = [title, description, name, key === "tcp" ? "porta teste" : ""].join(" ").toLocaleLowerCase("pt-BR");
       card.append(symbol.cloneNode(true), node("strong", title), node("small", description));
       cards.append(card);
     }
@@ -123,6 +161,47 @@ function field(name, label, settings = {}) {
   wrapper.append(control);
   (settings.container || byId("fields")).append(wrapper);
   return control;
+}
+
+function resolverValues(value) {
+  return value.split(/[\s,;]+/).filter(Boolean);
+}
+
+function fieldShortcuts(label, control, choices, multiple = false) {
+  const group = node("div", null, "field-shortcuts");
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", label);
+  group.append(node("span", label));
+
+  const buttons = choices.map((value) => {
+    const shortcut = button(value === "sistema" ? "Sistema" : value, "secondary", () => {
+      if (multiple) {
+        const selected = resolverValues(control.value);
+        control.value = (selected.includes(value) ? selected.filter((item) => item !== value)
+          : [...selected, value]).join("\n");
+      } else {
+        control.value = value;
+      }
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    group.append(shortcut);
+    return shortcut;
+  });
+
+  function syncShortcuts() {
+    const selected = multiple ? resolverValues(control.value) : [control.value.trim()];
+    for (const [index, shortcut] of buttons.entries()) {
+      const active = selected.includes(choices[index]);
+      shortcut.setAttribute("aria-pressed", String(active));
+      shortcut.disabled = multiple && !active && selected.length >= 4;
+    }
+    if (multiple) control.setCustomValidity(selected.length >= 2 && selected.length <= 4
+      ? "" : "Informe de dois a quatro resolvedores.");
+  }
+
+  control.addEventListener("input", syncShortcuts);
+  syncShortcuts();
+  return group;
 }
 
 function cidrFields() {
@@ -198,10 +277,19 @@ function cidrFields() {
 function openTool(tool) {
   currentTool = tool;
   const [title, , description] = tools[tool];
-  byId("tool-title").textContent = title;
-  byId("tool-description").textContent = description;
+  const portTool = tool === "tcp" || tool === "udp";
+  byId("tool-title").textContent = portTool ? "Portas TCP/UDP" : title;
+  byId("tool-description").textContent = portTool ? "Consulte um endereço IP e uma porta por teste." : description;
+  byId("tool-help").open = false;
+  byId("tool-help-copy").textContent = toolHelp[tool];
   byId("fields").replaceChildren();
   byId("fields").classList.toggle("is-calculator", tool === "cidr");
+  byId("fields").classList.toggle("port-fields", portTool);
+  byId("port-protocols").hidden = !portTool;
+  for (const protocol of ["tcp", "udp"]) {
+    byId("port-" + protocol).setAttribute("aria-pressed", String(tool === protocol));
+  }
+  const shortcuts = node("div", null, "shortcut-groups");
   if (tool === "cidr") {
     cidrFields();
   } else if (tool === "bgp") {
@@ -241,35 +329,79 @@ function openTool(tool) {
       tag: "textarea", attributes: { rows: 6, maxLength: 12000, required: true, spellcheck: false },
     });
   } else if (tool !== "ip") {
-    field("target", "Destino", {
-      attributes: { placeholder: "IPv4, IPv6 ou hostname", maxLength: 254, required: true, spellcheck: false, autocomplete: "off" },
+    const target = field("target", "Destino", {
+      attributes: { placeholder: portTool ? "IPv4 ou IPv6" : "IPv4, IPv6 ou hostname",
+        maxLength: portTool ? 45 : 254, required: true, spellcheck: false, autocomplete: "off" },
     });
+    if (["ping", "series", "route", "mtr", "mtu"].includes(tool)) {
+      shortcuts.append(fieldShortcuts("Destinos de teste", target, publicResolvers));
+    } else if (tool === "dns" || tool === "dns-compare") {
+      shortcuts.append(fieldShortcuts("Domínios de teste", target, ["example.com", "google.com"]));
+    }
   }
   if (tool === "ip") {
     field("mode", "Consulta", { tag: "select", choices: [["local", "Endereços locais"], ["public", "Local e público (ipify)"]] });
   }
-  if (tool === "tcp") {
-    field("port", "Porta TCP", { attributes: { type: "number", min: 1, max: 65535, required: true } });
+  if (portTool) {
+    field("port", "Porta " + tool.toUpperCase(),
+      { attributes: { type: "number", min: 1, max: 65535, required: true } });
   }
-  if (tool === "ping") field("count", "Pacotes", { tag: "select", choices: ["3", "5", "10"] });
+  if (tool === "ping") {
+    const count = field("count", "Pacotes (1–100)", {
+      attributes: { type: "number", min: 1, max: 100, step: 1, value: 3, required: true },
+    });
+    shortcuts.append(fieldShortcuts("Contagens rápidas", count, pingCounts));
+  }
+  if (tool === "ping" || tool === "mtr") {
+    const mode = field("measure", "Modo de coleta", { tag: "select", choices: [
+      ["fixed", tool === "ping" ? "Quantidade de pacotes" : "5 ciclos"],
+      ["continuous", tool === "ping" ? "Contínuo (até 300 pacotes)" : "Contínuo (até 60 ciclos)"],
+    ] });
+    const countField = byId("fields").querySelector('[data-field="count"]');
+    if (countField) {
+      const syncCount = () => {
+        const continuous = mode.value === "continuous";
+        countField.hidden = continuous;
+        countField.querySelector("input").disabled = continuous;
+        shortcuts.querySelector('[aria-label="Contagens rápidas"]').hidden = continuous;
+      };
+      mode.addEventListener("input", syncCount);
+      syncCount();
+    }
+  }
   if (tool === "mtu") {
     field("size", "Tamanho IPv4 (bytes)", { attributes: { type: "number", value: 1500, min: 1280, max: 9000, required: true } });
   }
   if (tool === "dns" || tool === "dns-compare") {
     field("record", "Registro", { tag: "select", choices: ["Auto", "A", "AAAA", "PTR", "CNAME", "MX", "NS", "SOA", "TXT"] });
     if (tool === "dns") {
-      field("resolver", "Resolvedor (opcional)", { attributes: { placeholder: "IP do resolvedor", maxLength: 45 } });
+      const resolver = field("resolver", "Resolvedor (opcional)", {
+        attributes: { placeholder: "DNS do sistema", maxLength: 45 },
+      });
+      shortcuts.append(fieldShortcuts("Resolvedores rápidos", resolver, publicResolvers));
     } else {
-      field("resolvers", "Resolvedores · de 2 a 4, um por linha", {
+      const resolvers = field("resolvers", "Resolvedores · de 2 a 4, um por linha", {
         tag: "textarea", attributes: { rows: 4, maxLength: 220, required: true, spellcheck: false, value: "sistema\n" },
       });
+      shortcuts.append(fieldShortcuts("Resolvedores rápidos", resolvers, ["sistema", ...publicResolvers], true));
       byId("fields").append(node("p", "Use sistema para o DNS local. Para consultas externas, informe somente domínios públicos.", "field-note"));
     }
   }
   if (tool === "http") field("scheme", "Protocolo", { tag: "select", choices: ["https", "http"] });
+  if (shortcuts.childElementCount) byId("fields").append(shortcuts);
   byId("diagnostic").querySelector('[type="submit"]').textContent = tool === "cidr" ? "Calcular" : tool === "extract" ? "Extrair IPs" : tool === "bgp" ? (drafts.get("bgp")?.mode === "capture" ? "Importar captura" : "Consultar BGP") : "Executar teste";
   openSection("diagnostic");
   updateTool();
+}
+
+for (const protocol of ["tcp", "udp"]) {
+  byId("port-" + protocol).addEventListener("click", (event) => {
+    if (currentTool === protocol) return;
+    const previous = drafts.get(currentTool);
+    if (previous?.target) drafts.set(protocol, { ...drafts.get(protocol), target: previous.target });
+    openTool(protocol);
+    event.currentTarget.focus();
+  });
 }
 
 function updateTool() {
@@ -286,6 +418,8 @@ function updateTool() {
   }
   byId("activity").textContent = waiting ? "Executando no PC servidor…" : "";
   const message = messages.get(currentTool);
+  byId("live-result").hidden = !waiting || !liveStates.has(currentTool);
+  if (!byId("live-result").hidden) renderLive(liveStates.get(currentTool));
   display.hidden = (!result && !message) || waiting;
   if (waiting) return;
   if (message) {
@@ -321,12 +455,76 @@ async function requestDiagnostic(payload) {
   return data;
 }
 
+async function requestLive(payload) {
+  const tool = payload.diagnostic;
+  const state = { target: payload.target, metrics: {} };
+  liveStates.set(tool, state);
+  const refresh = () => {
+    if (currentTool === tool && !byId("diagnostic").hidden) renderLive(state);
+  };
+  refresh();
+  const response = await fetch("/api/live", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error((await response.json()).error || "Não foi possível iniciar a medição ao vivo.");
+  if (!response.body?.getReader) throw new Error("A leitura em tempo real não está disponível nesta interface.");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.type === "result") return event.result;
+        Object.assign(state, event);
+        refresh();
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  throw new Error("A transmissão terminou antes do relatório final.");
+}
+
+byId("live-stop").addEventListener("click", async () => {
+  const tool = currentTool;
+  const state = liveStates.get(tool);
+  if (!state?.job || state.stopping) return;
+  state.stopping = true;
+  state.stopError = "";
+  renderLive(state);
+  try {
+    const response = await fetch("/api/live/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job: state.job }),
+    });
+    if (!response.ok && response.status !== 404) throw new Error();
+  } catch {
+    state.stopping = false;
+    state.stopError = "Não foi possível interromper a coleta. Tente novamente.";
+    if (currentTool === tool && liveStates.get(tool) === state) renderLive(state);
+  }
+});
+
 byId("diagnostic").querySelector("form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const tool = currentTool;
-  if (pending.has(tool)) return;
+  if (pending.has(tool) || restartingApp) return;
   const payload = Object.fromEntries(new FormData(event.currentTarget));
   payload.diagnostic = tool;
+  if (liveTools.has(tool)) {
+    payload.continuous = payload.measure === "continuous";
+    delete payload.measure;
+  }
   for (const key of ["target", "resolver", "first", "last"]) {
     if (key in payload) payload[key] = payload[key].trim();
   }
@@ -335,20 +533,22 @@ byId("diagnostic").querySelector("form").addEventListener("submit", async (event
   }
   if (payload.prefix) payload.prefix = Number(payload.prefix);
   if (typeof payload.resolvers === "string") {
-    payload.resolvers = payload.resolvers.split(/[\s,;]+/).filter(Boolean);
+    payload.resolvers = resolverValues(payload.resolvers);
   }
   messages.delete(tool);
   pending.add(tool);
   updateTool();
   try {
-    const result = await requestDiagnostic(payload);
+    const result = await (liveTools.has(tool) ? requestLive(payload) : requestDiagnostic(payload));
     latest.set(tool, result);
-    entries.unshift({ result, selected: true });
+    entries.unshift({ result, selected: false });
+    rememberSession();
     updateCounters();
     if (!byId("session").hidden) renderSession();
   } catch (error) {
     messages.set(tool, error.message || "Falha ao obter o resultado.");
   } finally {
+    liveStates.delete(tool);
     pending.delete(tool);
     if (currentTool === tool && !byId("diagnostic").hidden) {
       updateTool();
@@ -359,6 +559,7 @@ byId("diagnostic").querySelector("form").addEventListener("submit", async (event
 const names = {
   packets_sent: "Pacotes enviados", packets_transmitted: "Pacotes enviados",
   packets_received: "Pacotes recebidos", packet_loss_percent: "Perda (%)",
+  packets_lost: "Pacotes perdidos",
   latency_ms: "Latência em ms", record_type: "Registro", dns_status: "Status DNS",
   resolver: "Resolvedor", answer_count: "Respostas DNS", response_time_ms: "Tempo DNS (ms)",
 };
@@ -395,17 +596,76 @@ function summaryMetrics(metrics) {
   return items;
 }
 
-function samplesPanel(samples) {
+function samplesPanel(samples, unconfirmed = new Set()) {
   const section = node("section", null, "structured-result");
   section.append(node("h3", "Latência por sonda"));
   const list = node("dl", null, "probe-list");
   samples.forEach((value, index) => {
     const probe = node("div");
-    probe.append(node("dt", "Sonda " + (index + 1)), node("dd", value == null ? "Sem resposta" : value + " ms"));
-    if (value == null) probe.dataset.state = "FAIL";
+    const pendingSample = unconfirmed.has(index + 1);
+    probe.append(node("dt", "Sonda " + (index + 1)), node("dd",
+      pendingSample ? "Sem confirmação" : value == null ? "Sem resposta" : value + " ms"));
+    if (value == null && !pendingSample) probe.dataset.state = "FAIL";
     list.append(probe);
   });
   section.append(list);
+  return section;
+}
+
+function latencyChart(recent, section = node("section", null, "latency-chart")) {
+  const namespace = "http://www.w3.org/2000/svg";
+  if (!section.firstChild) {
+    const graph = node("div", null, "latency-graph");
+    const axis = node("div", null, "latency-axis");
+    axis.setAttribute("aria-hidden", "true");
+    axis.append(node("span"), node("span"), node("span"));
+    const plot = document.createElementNS(namespace, "svg");
+    plot.setAttribute("viewBox", "0 0 480 120");
+    plot.setAttribute("preserveAspectRatio", "none");
+    plot.setAttribute("role", "img");
+    for (let index = 0; index < 48; index++) {
+      const bar = document.createElementNS(namespace, "rect");
+      bar.setAttribute("rx", "2");
+      bar.append(document.createElementNS(namespace, "title"));
+      plot.append(bar);
+    }
+    graph.append(axis, plot);
+    section.append(node("h3", "Latência por sonda"), graph, node("p", null, "result-meta"));
+  }
+  const times = recent.map(({ ms }) => ms).filter(Number.isFinite).sort((a, b) => a - b);
+  const reference = times.length ? times[Math.floor((times.length - 1) * .8)] : 0;
+  const scale = Math.max(1, reference * 1.15);
+  const unit = 10 ** Math.floor(Math.log10(scale));
+  const ceiling = Math.ceil(scale / unit) * unit;
+  const peak = times.at(-1);
+  const slots = recent.length <= 12 ? 12 : recent.length <= 24 ? 24 : 48;
+  const spacing = 480 / slots;
+  const axis = section.querySelector(".latency-axis");
+  axis.children[0].textContent = ceiling + " ms";
+  axis.children[1].textContent = ceiling / 2 + " ms";
+  axis.children[2].textContent = "0";
+  const plot = section.querySelector("svg");
+  const first = recent[0].sequence;
+  const last = recent.at(-1).sequence;
+  plot.setAttribute("aria-label", "Sondas " + first + " a " + last +
+    (peak == null ? "" : ", maior latência " + peak + " ms"));
+  for (const [index, bar] of [...plot.children].entries()) {
+    const sample = recent[index];
+    bar.setAttribute("display", sample ? "inline" : "none");
+    if (!sample) continue;
+    const { sequence, ms, lost } = sample;
+    const height = ms == null ? 5 : Math.max(4, Math.min(110, ms / ceiling * 110));
+    bar.setAttribute("x", String(index * spacing + spacing * .14));
+    bar.setAttribute("y", String(119 - height));
+    bar.setAttribute("width", String(spacing * .72));
+    bar.setAttribute("height", String(height));
+    bar.setAttribute("class", ms == null ? lost ? "lost" : "unmeasured" : ms > ceiling ? "peak" : "reply");
+    bar.firstChild.textContent = "Sonda " + sequence + " · " +
+      (ms == null ? lost ? "Sem resposta" : "Aguardando" : ms + " ms");
+  }
+  section.lastChild.textContent = "Sondas " + first + "–" + last +
+    (peak > ceiling ? " · Pico " + peak + " ms (barra contornada)" : "") +
+    (recent.some(({ lost }) => lost) ? " · Amarelo na base: sem resposta" : "");
   return section;
 }
 
@@ -421,17 +681,99 @@ function hopValue(hop, key) {
   return hop[key] ?? (key === "address" ? "Sem resposta" : "—");
 }
 
-function detailsTable(title, rows, columns, value, wide = false) {
+const mtrOverviewColumns = [
+  ["number", "#"], ["address", "IP / Hostname"], ["loss_percent", "Perda (%)"],
+  ["responses", "Receb./Env."], ["last_ms", "Última (ms)"], ["avg_ms", "Média (ms)"],
+];
+const mtrLiveColumns = [
+  ...mtrOverviewColumns.slice(0, 2), ["responses", "Receb./Env."],
+  ["unanswered", "Sem retorno"], ...mtrOverviewColumns.slice(-2),
+];
+
+function mtrValue(hop, key) {
+  if (key === "responses") return (hop.received ?? "—") + "/" + (hop.sent ?? "—");
+  return hopValue(hop, key);
+}
+
+function renderLive(state) {
+  byId("live-result").hidden = false;
+  const title = byId("live-target");
+  const target = [state.target, state.origin].filter(Boolean).join(" · ");
+  if (title.textContent !== target) title.textContent = target;
+  const label = state.stopping ? "Parando…" : state.job ? "Ao vivo" : "Iniciando";
+  if (byId("live-state").textContent !== label) byId("live-state").textContent = label;
+  byId("live-stop").disabled = !state.job || !!state.stopping;
+  const note = byId("live-note");
+  const message = state.stopError || state.note || (currentTool === "mtr"
+    ? "Sondas sem retorno podem estar em trânsito."
+    : currentTool === "route" ? "Saltos sem resposta ainda podem encaminhar tráfego."
+      : "Respostas atrasadas podem alterar a perda parcial.");
+  if (note.textContent !== message) note.textContent = message;
+  note.hidden = !message;
+
+  const tracker = byId("live-progress");
+  tracker.hidden = !state.limit;
+  tracker.max = state.limit || 1;
+  tracker.value = state.sent || 0;
+  const progressText = byId("live-progress-text");
+  progressText.hidden = !state.limit;
+  progressText.textContent = state.limit ? (state.sent || 0) + " de " + state.limit + " pacotes observados" : "";
+  const metrics = byId("live-metrics");
+  const signature = JSON.stringify(state.metrics);
+  if (metrics.dataset.signature !== signature) {
+    metrics.dataset.signature = signature;
+    const summary = summaryMetrics(state.metrics);
+    metrics.replaceChildren(summary.length ? metricCards(summary)
+      : node("p", "Aguardando as primeiras observações…", "result-meta"));
+  }
+  const chart = byId("live-chart");
+  const samples = JSON.stringify(state.recent || []);
+  if (chart.dataset.signature !== samples) {
+    chart.dataset.signature = samples;
+    if (state.recent?.length) {
+      const plot = chart.firstChild || latencyChart(state.recent);
+      if (chart.firstChild) latencyChart(state.recent, plot);
+      else chart.append(plot);
+    } else chart.replaceChildren();
+  }
+  const table = byId("live-hops");
+  const hops = JSON.stringify([currentTool, state.hops || []]);
+  if (table.dataset.signature !== hops) {
+    table.dataset.signature = hops;
+    const mtr = currentTool === "mtr";
+    const columns = mtr ? mtrLiveColumns : routeColumns;
+    const value = mtr ? mtrValue : hopValue;
+    const body = table.querySelector("tbody");
+    if (!state.hops?.length) {
+      table.replaceChildren();
+    } else if (!body || table.dataset.tool !== currentTool) {
+      table.replaceChildren(detailsTable("Saltos observados", state.hops, columns, value, false, true));
+      table.dataset.tool = currentTool;
+    } else {
+      const existing = new Map([...body.rows].map((line) => [line.dataset.hop, line]));
+      for (const [index, hop] of state.hops.entries()) {
+        const number = String(hop.number);
+        const line = existing.get(number) || node("tr");
+        line.dataset.hop = number;
+        if (body.children[index] !== line) body.insertBefore(line, body.children[index] || null);
+        updateTableRow(line, hop, columns, value, true);
+      }
+      while (body.children.length > state.hops.length) body.lastChild.remove();
+    }
+  }
+}
+
+function detailsTable(title, rows, columns, value, wide = false, route = false) {
   const section = node("section", null, "structured-result");
   const heading = node("h3", title);
-  heading.id = "detail-table-title";
+  heading.id = "detail-table-" + (++tableSerial);
   const scroll = node("div", null, "result-table-wrap");
-  if (wide) {
+  if (wide || route) {
     scroll.tabIndex = 0;
     scroll.setAttribute("role", "region");
     scroll.setAttribute("aria-labelledby", heading.id);
   }
-  const table = node("table", null, wide ? "result-table wide" : "result-table");
+  const table = node("table", null, "result-table" + (wide ? " wide" : "") + (route ? " hop-table" : ""));
   table.setAttribute("aria-labelledby", heading.id);
   const head = node("tr");
   for (const [, title] of columns) {
@@ -443,12 +785,30 @@ function detailsTable(title, rows, columns, value, wide = false) {
   const body = table.createTBody();
   for (const row of rows) {
     const line = node("tr");
-    for (const [key] of columns) line.append(node("td", value(row, key)));
+    if (route) line.dataset.hop = String(row.number);
+    updateTableRow(line, row, columns, value, route);
     body.append(line);
   }
   scroll.append(table);
   section.append(heading, scroll);
   return section;
+}
+
+function updateTableRow(line, row, columns, value, route) {
+  for (const [index, [key]] of columns.entries()) {
+    const cell = line.cells[index] || line.insertCell();
+    const text = String(value(row, key) ?? "");
+    if (cell.textContent !== text) cell.textContent = text;
+    if (route && key === "address") {
+      cell.classList.add("hop-address");
+      cell.title = row.address || "";
+    }
+    const problem = (key === "address" && !row.address && row.number) ||
+      (key === "unanswered" && row.unanswered > 0) ||
+      (route && key === "loss_percent" && row.loss_percent > 0);
+    if (problem) cell.dataset.state = "FAIL";
+    else if (cell.dataset.state) delete cell.dataset.state;
+  }
 }
 
 function ipAddressGroup(title, addresses, className = "") {
@@ -669,7 +1029,10 @@ function dnsComparison(rows) {
 
 function renderResult(display, result, context) {
   const heading = node("div", null, "result-heading");
-  heading.append(node("h2", "Resultado"), badge(result.status));
+  const portResult = result.diagnostic === "tcp" || result.diagnostic === "udp";
+  heading.append(node("h2", result.partial ? "Resultado parcial"
+    : portResult ? "Resultado " + result.diagnostic.toUpperCase() : "Resultado"),
+    badge(displayStatus(result)));
   const meta = [
     result.target.value, originLabel(result),
     timestamp(result.started_at), result.duration_ms == null ? null : result.duration_ms + " ms",
@@ -694,10 +1057,29 @@ function renderResult(display, result, context) {
         detailed ? detailedBgpColumns : bgpColumns, bgpValue, true));
     }
   }
-  if (result.samples?.length) display.append(samplesPanel(result.samples));
+  if (result.samples?.length) {
+    const offset = Math.max(0, result.samples.length - 48);
+    const unconfirmed = new Set(result.pending_samples || []);
+    const recent = result.samples.slice(offset).map((sample, index) => ({
+      sequence: offset + index + 1, ms: sample == null ? null : Number(String(sample).replace(/^</, "")),
+      lost: sample == null && !unconfirmed.has(offset + index + 1),
+    }));
+    display.append(latencyChart(recent));
+    const probes = node("details", null, "raw-evidence");
+    probes.append(node("summary", "Lista de sondas"), samplesPanel(result.samples, unconfirmed));
+    display.append(probes);
+  }
   if (result.hops?.length) {
     const mtr = result.diagnostic === "mtr";
-    display.append(detailsTable("Saltos da rota", result.hops, mtr ? mtrColumns : routeColumns, hopValue, mtr));
+    display.append(detailsTable("Saltos da rota", result.hops,
+      mtr ? mtrOverviewColumns : routeColumns, mtr ? mtrValue : hopValue, false, true));
+    if (mtr) {
+      const details = node("details", null, "raw-evidence");
+      details.append(node("summary", "Métricas detalhadas por salto"),
+        detailsTable("Mínima, máxima, desvio e jitter", result.hops,
+          [mtrColumns[0], mtrColumns[1], ...mtrColumns.slice(7)], hopValue, false, true));
+      display.append(details);
+    }
   }
   if (result.addresses?.length) {
     display.append(detailsTable("Endereços encontrados", result.addresses,
@@ -794,6 +1176,43 @@ function updateCounters() {
   byId("session-stats").hidden = !entries.length;
 }
 
+function restoreSession() {
+  try {
+    const session = JSON.parse(sessionStorage.getItem(sessionKey));
+    if (!session || !Array.isArray(session.entries)) return;
+    for (const entry of session.entries) {
+      const result = entry?.result;
+      if (result && Object.hasOwn(tools, result.diagnostic) && typeof result.id === "string" &&
+          ["PASS", "FAIL", "ERROR"].includes(result.status) && typeof result.started_at === "string" &&
+          typeof result.target?.value === "string") {
+        entries.push(entry);
+        if (!latest.has(result.diagnostic)) latest.set(result.diagnostic, result);
+      }
+    }
+    byId("reference").value = session.reference || "";
+    byId("notes").value = session.notes || "";
+    updateCounters();
+  } catch {}
+}
+
+function rememberSession() {
+  const warning = byId("session-storage-warning");
+  try {
+    sessionStorage.setItem(sessionKey, JSON.stringify({
+      entries,
+      reference: byId("reference").value,
+      notes: byId("notes").value,
+    }));
+    warning.hidden = true;
+  } catch {
+    warning.hidden = false;
+  }
+}
+
+function hasUnpreservedEvidence() {
+  return entries.some((entry) => !entry.savedId && !entry.exported);
+}
+
 function renderSession() {
   const list = byId("session-list");
   list.replaceChildren();
@@ -805,8 +1224,9 @@ function renderSession() {
     const check = node("input");
     check.type = "checkbox";
     check.checked = entry.selected;
-    check.addEventListener("change", () => {
-      entry.selected = check.checked;
+    check.addEventListener("change", (event) => {
+      entry.selected = event.currentTarget.checked;
+      rememberSession();
       updateExportButtons();
     });
     label.append(check, node("span", tools[result.diagnostic][0] + " · " + result.target.value));
@@ -815,7 +1235,7 @@ function renderSession() {
       latest.set(result.diagnostic, result);
       openTool(result.diagnostic);
     });
-    row.append(label, badge(result.status), node("span", timestamp(result.started_at), "event-meta"));
+    row.append(label, badge(displayStatus(result)), node("span", timestamp(result.started_at), "event-meta"));
     if (entry.savedId) row.append(node("span", "Salvo #" + entry.savedId, "event-meta"));
     row.append(view);
     list.append(row);
@@ -824,10 +1244,21 @@ function renderSession() {
 }
 
 function updateExportButtons() {
-  const disabled = !entries.some((entry) => entry.selected);
+  const selected = entries.filter((entry) => entry.selected);
+  const disabled = !selected.length;
+  byId("session-selection").hidden = !entries.length;
+  byId("select-all-evidence").disabled = selected.length === entries.length;
+  byId("clear-evidence-selection").disabled = disabled;
+  byId("evidence-selection-count").textContent = selected.length + " de " + entries.length + " selecionados";
   for (const id of ["export-txt", "export-json", "copy-session"]) byId(id).disabled = disabled;
-  byId("save-history").disabled = savingHistory || !entries.some((entry) => entry.selected && !entry.savedId);
+  byId("save-history").disabled = savingHistory || !selected.some((entry) => !entry.savedId);
   byId("export-status").textContent = "";
+}
+
+function selectSessionEntries(selected) {
+  for (const entry of entries) entry.selected = selected;
+  rememberSession();
+  renderSession();
 }
 
 async function historyApi(path = "", options) {
@@ -838,7 +1269,7 @@ async function historyApi(path = "", options) {
 }
 
 async function saveSelected() {
-  if (savingHistory) return;
+  if (savingHistory || restartingApp) return;
   const selected = entries.filter((entry) => entry.selected && !entry.savedId).reverse();
   if (!selected.length) return;
   savingHistory = true;
@@ -855,6 +1286,7 @@ async function saveSelected() {
       }),
     });
     for (const entry of selected) entry.savedId = data.saved[entry.result.id];
+    rememberSession();
     feedback = selected.length + (selected.length === 1 ? " teste salvo." : " testes salvos.");
   } catch (error) {
     feedback = error.message;
@@ -918,7 +1350,7 @@ function renderHistory() {
     });
     const name = tools[record.test_type]?.[0] || record.test_type;
     label.append(check, node("span", "#" + record.id + " · " + name + " · " + record.destination));
-    row.append(label, badge(record.status),
+    row.append(label, badge(displayStatus(record)),
       node("span", [timestamp(record.timestamp), record.reference].filter(Boolean).join(" · "), "event-meta"),
       button("Ver teste", "secondary", () => viewHistory([record.id])));
     list.append(row);
@@ -944,7 +1376,7 @@ async function viewHistory(ids) {
       const [first, second] = records;
       const label = (record) => "#" + record.id + " · " + record.result.target.value;
       const values = records.map(({ result }) => new Map(summaryMetrics(result.metrics || {})));
-      const rows = [{ label: "Status", first: first.result.status, second: second.result.status },
+      const rows = [{ label: "Status", first: displayStatus(first.result), second: displayStatus(second.result) },
                     { label: "Origem", first: originLabel(first.result), second: originLabel(second.result) }];
       const common = [...values[0]].filter(([name]) => values[1].has(name));
       for (const [name, value] of common) rows.push({ label: name, first: value, second: values[1].get(name) });
@@ -959,7 +1391,7 @@ async function viewHistory(ids) {
 
 function resultText(result) {
   const lines = [
-    (tools[result.diagnostic]?.[0] || result.diagnostic) + " · " + result.status,
+    (tools[result.diagnostic]?.[0] || result.diagnostic) + " · " + displayStatus(result),
     "ID: " + result.id,
     "Alvo: " + result.target.value,
     "Origem: " + originLabel(result),
@@ -968,7 +1400,11 @@ function resultText(result) {
   ];
   for (const [key, value] of fieldsList(result.parameters)) lines.push(key + ": " + value);
   for (const [key, value] of fieldsList(result.metrics)) lines.push(key + ": " + value);
-  if (result.samples) lines.push("Sondas (ms): " + result.samples.map((value) => value ?? "sem resposta").join(" | "));
+  if (result.samples) {
+    const unconfirmed = new Set(result.pending_samples || []);
+    lines.push("Sondas (ms): " + result.samples.map((value, index) =>
+      unconfirmed.has(index + 1) ? "sem confirmação" : value ?? "sem resposta").join(" | "));
+  }
   if (result.bgp_details?.paths.length) {
     const columns = result.origin.kind === "simulation" ? bgpColumns : detailedBgpColumns;
     lines.push("", columns.map(([, title]) => title).join(" | "));
@@ -1018,6 +1454,7 @@ function download(format) {
   for (const entry of entries) {
     if (entry.selected) entry.exported = true;
   }
+  rememberSession();
   element.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -1044,6 +1481,13 @@ if (localHistory) {
   byId("save-history").hidden = false;
 }
 byId("save-history").addEventListener("click", saveSelected);
+byId("select-all-evidence").addEventListener("click", () => selectSessionEntries(true));
+byId("clear-evidence-selection").addEventListener("click", () => selectSessionEntries(false));
+byId("reference").addEventListener("input", rememberSession);
+byId("notes").addEventListener("input", rememberSession);
+window.addEventListener("beforeunload", (event) => {
+  if (pending.size || savingHistory || hasUnpreservedEvidence()) event.preventDefault();
+});
 byId("history-search-form").addEventListener("submit", (event) => {
   event.preventDefault();
   loadHistory();
@@ -1053,6 +1497,7 @@ byId("history-compare").addEventListener("click", () => viewHistory([...historyS
 byId("export-txt").addEventListener("click", () => download("txt"));
 byId("export-json").addEventListener("click", () => download("json"));
 byId("copy-session").addEventListener("click", () => copyText(reportText(report()), byId("export-status")));
+restoreSession();
 buildCatalog();
 loadNetworkIdentity();
 
@@ -1081,7 +1526,7 @@ function applyTheme(theme) {
 
 try {
   const savedTheme = localStorage.getItem("noc-tools-theme");
-  if (["light", "dark", "system"].includes(savedTheme)) themePicker.value = savedTheme;
+  if (Array.from(themePicker.options).some((option) => option.value === savedTheme)) themePicker.value = savedTheme;
 } catch {}
 applyTheme(themePicker.value);
 themePicker.addEventListener("change", () => {
@@ -1127,23 +1572,27 @@ function renderUpdates() {
     byId("updates-actions").hidden = true;
     return;
   }
-  const { running, installed, latest, releases, download, channelUnavailable } = releaseInfo;
+  const { running, installed, latest, releases, download, directDownload, canRestart, channelUnavailable } = releaseInfo;
   const reload = running !== webVersion;
   const restart = installed !== running;
   const available = newerVersion(latest, installed);
   const downloadLink = byId("download-update");
   const canDownload = available && Boolean(download);
   downloadLink.hidden = !canDownload;
-  if (canDownload) downloadLink.href = download;
+  if (canDownload) {
+    downloadLink.href = download;
+    downloadLink.textContent = directDownload ? "Baixar instalador (.deb)" : "Ver versão no GitHub";
+  }
   byId("updates-dot").hidden = !reload && !restart && !available;
   const hint = reload ? "A versão em execução mudou. Atualize a página."
-    : restart ? "Arquivos atualizados. Salve suas evidências e reinicie o serviço do NOC Tools."
-      : available ? "Versão publicada: " + latest + ". Instale a versão distribuída pelo seu canal de atualização."
+    : restart ? "Instalação concluída. Salve as evidências nas abas abertas e reinicie o NOC Tools."
+      : available ? "Versão disponível: " + latest + ". Abra o .deb baixado com o instalador do Linux."
         : channelUnavailable ? "O canal de atualização não respondeu. Tente novamente mais tarde."
         : "Você está na versão disponível neste canal.";
   status.textContent = "Sua versão: " + webVersion + " · " + hint;
   byId("updates-actions").hidden = !reload && !restart && !canDownload;
   byId("reload-update").hidden = !reload;
+  byId("restart-update").hidden = reload || !restart || !canRestart;
   byId("updates-evidence").hidden = !reload && !restart;
   for (const release of releases) {
     if (!release || typeof release.version !== "string") continue;
@@ -1165,11 +1614,15 @@ function renderUpdates() {
 }
 
 async function checkUpdates() {
+  if (restartingApp) return;
   try {
     const response = await fetch("/api/updates", { cache: "no-store" });
     if (!response.ok) throw new Error();
-    releaseInfo = await response.json();
+    const info = await response.json();
+    if (restartingApp) return;
+    releaseInfo = info;
   } catch {
+    if (restartingApp) return;
     releaseInfo = null;
   }
   renderUpdates();
@@ -1184,12 +1637,50 @@ byId("updates-evidence").addEventListener("click", () => {
   byId("updates-dialog").close();
   openSection("session");
 });
-byId("reload-update").addEventListener("click", () => {
-  if (pending.size || savingHistory || entries.some((entry) => !entry.savedId && !entry.exported)) {
-    byId("updates-status").textContent = "Conclua os testes e salve ou exporte todas as evidências antes de recarregar.";
-    return;
+function canRefreshApp() {
+  if (pending.size || savingHistory || hasUnpreservedEvidence()) {
+    byId("updates-status").textContent = "Conclua os testes e salve ou exporte as evidências antes de continuar.";
+    return false;
   }
-  location.reload();
+  return true;
+}
+
+byId("reload-update").addEventListener("click", () => {
+  if (canRefreshApp()) location.reload();
+});
+
+byId("restart-update").addEventListener("click", async (event) => {
+  if (restartingApp || !canRefreshApp()) return;
+  restartingApp = true;
+  const button = event.currentTarget;
+  const status = byId("updates-status");
+  button.disabled = true;
+  status.textContent = "Reiniciando o NOC Tools…";
+  try {
+    const response = await fetch("/api/restart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      try {
+        const check = await fetch("/api/updates", { cache: "no-store", signal: AbortSignal.timeout(4000) });
+        if (check.ok && (await check.json()).running === result.version) {
+          location.reload();
+          return;
+        }
+      } catch {}
+    }
+    throw new Error("O NOC Tools ainda está iniciando. Abra o aplicativo pelo menu e tente novamente.");
+  } catch (error) {
+    status.textContent = error.message || "Não foi possível reiniciar o NOC Tools.";
+  } finally {
+    restartingApp = false;
+    button.disabled = false;
+  }
 });
 checkUpdates();
 setInterval(checkUpdates, 60000);

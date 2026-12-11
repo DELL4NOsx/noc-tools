@@ -25,6 +25,10 @@
           <option value="dark">Escuro</option>
           <option value="light">Claro</option>
           <option value="system">Sistema</option>
+          <option value="ocean">Azul oceano</option>
+          <option value="forest">Verde floresta</option>
+          <option value="aurora">Roxo aurora</option>
+          <option value="sand">Areia</option>
         </select>
       </label>
       <button id="updates-button" class="secondary" type="button">Atualizações <span id="updates-dot" hidden aria-label="Atualização disponível"></span></button>
@@ -33,7 +37,12 @@
     </div>
   </header>
   <div class="layout">
-    <aside><nav id="navigation" aria-label="Ferramentas"></nav></aside>
+    <aside>
+      <details id="tool-menu" class="tool-menu" open>
+        <summary>Menu de ferramentas</summary>
+        <nav id="navigation" aria-label="Ferramentas"></nav>
+      </details>
+    </aside>
     <main id="main">
       <section id="overview" aria-labelledby="overview-title">
         <div class="overview-heading">
@@ -45,28 +54,63 @@
             <input id="tool-search" type="search" placeholder="Ex.: DNS, IPv6, MTR">
           </label>
         </div>
+        <details class="section-help">
+          <summary>Como funciona</summary>
+          <p>Escolha um diagnóstico no catálogo ou no menu. Os testes de rede partem da estação que executa o NOC Tools.</p>
+        </details>
         <div id="catalog"></div>
         <p id="catalog-empty" class="empty" role="status" hidden>Nenhuma ferramenta encontrada.</p>
       </section>
       <section id="diagnostic" hidden aria-labelledby="tool-title">
         <button type="button" class="text-button back" data-show="overview">← Todas as ferramentas</button>
         <h1 id="tool-title"></h1>
-        <p id="tool-description" class="intro"></p>
+        <p id="tool-description" class="intro with-help"></p>
+        <details id="tool-help" class="section-help">
+          <summary>Como funciona</summary>
+          <p id="tool-help-copy"></p>
+        </details>
         <form class="panel">
+          <div id="port-protocols" class="protocol-switch" role="group" aria-label="Protocolo de transporte" hidden>
+            <button id="port-tcp" type="button" class="secondary" aria-pressed="true">TCP</button>
+            <button id="port-udp" type="button" class="secondary" aria-pressed="false">UDP</button>
+          </div>
           <div id="fields" class="fields"></div>
           <div class="actions"><button class="primary" type="submit">Executar teste</button><span id="activity" role="status"></span></div>
         </form>
+        <section id="live-result" class="panel live-panel" aria-labelledby="live-title" hidden>
+          <div class="result-heading">
+            <div>
+              <h2 id="live-title">Medições ao vivo</h2>
+              <p id="live-target" class="result-meta"></p>
+            </div>
+            <div class="live-actions">
+              <span id="live-state" class="live-indicator" role="status">Iniciando</span>
+              <button id="live-stop" class="secondary" type="button" disabled>Parar</button>
+            </div>
+          </div>
+          <p id="live-note" class="limitation" hidden></p>
+          <progress id="live-progress" max="1" value="0" aria-label="Pacotes observados" hidden></progress>
+          <p id="live-progress-text" class="result-meta" hidden></p>
+          <div id="live-metrics"></div>
+          <div id="live-chart"></div>
+          <div id="live-hops"></div>
+        </section>
         <div id="result" class="panel" hidden aria-live="polite"></div>
       </section>
       <section id="session" hidden aria-labelledby="session-title">
         <button type="button" class="text-button back" data-show="overview">← Todas as ferramentas</button>
         <h1 id="session-title">Evidências da sessão</h1>
-        <p class="intro">Selecione os testes, informe a O.S. e salve ou exporte as evidências.</p>
+        <p class="intro with-help">Selecione os testes, informe a O.S. e salve ou exporte as evidências.</p>
+        <details class="section-help">
+          <summary>Como funciona</summary>
+          <p>Marque os testes que deseja guardar no histórico local ou exportar em TXT ou JSON. Associe uma O.S. ou observação antes de salvar.</p>
+        </details>
+        <p id="session-storage-warning" role="status" hidden>O navegador não conseguiu manter a sessão. Salve ou exporte as evidências antes de sair.</p>
         <dl id="session-stats" class="stats" hidden>
           <div><dt>Testes nesta sessão</dt><dd id="total">0</dd></div>
           <div><dt>Confirmados · PASS</dt><dd id="pass-total" data-state="PASS">0</dd></div>
           <div><dt>Resultado negativo · FAIL</dt><dd id="fail-total" data-state="FAIL">0</dd></div>
-          <div><dt>Falhas de execução · ERROR</dt><dd id="error-total" data-state="ERROR">0</dd></div>
+          <div><dt>Erros e inconclusivos</dt><dd id="error-total" data-state="ERROR">0</dd></div>
         </dl>
         <div class="panel">
           <div class="fields context">
@@ -81,12 +125,21 @@
             <span id="export-status" role="status"></span>
           </div>
         </div>
+        <div class="actions" id="session-selection" role="group" aria-label="Seleção de evidências" hidden>
+          <button id="select-all-evidence" type="button" class="secondary" disabled>Selecionar todos</button>
+          <button id="clear-evidence-selection" type="button" class="secondary" disabled>Limpar seleção</button>
+          <span id="evidence-selection-count" class="event-meta" role="status"></span>
+        </div>
         <div id="session-list"></div>
       </section>
       <section id="history" hidden aria-labelledby="history-title">
         <button type="button" class="text-button back" data-show="overview">← Todas as ferramentas</button>
         <h1 id="history-title">Histórico local</h1>
-        <p class="intro">Recupere os testes salvos neste PC e compare duas medições.</p>
+        <p class="intro with-help">Recupere os testes salvos neste PC e compare duas medições.</p>
+        <details class="section-help">
+          <summary>Como funciona</summary>
+          <p>Busque por destino ou O.S. para abrir uma evidência salva. Marque dois testes para comparar as métricas disponíveis.</p>
+        </details>
         <div class="panel">
           <form id="history-search-form" class="context fields">
             <label for="history-search">Buscar por destino ou O.S.
@@ -110,10 +163,15 @@
       <h2 id="updates-title">Atualizações</h2>
       <form method="dialog"><button class="secondary" type="submit">Fechar</button></form>
     </div>
-    <p id="updates-status" class="intro" role="status"></p>
+    <p id="updates-status" class="intro with-help" role="status"></p>
+    <details class="section-help">
+      <summary>Como funciona</summary>
+      <p>Veja a versão em execução e as notas disponíveis. No Mint, instale novas versões pelo Gerenciador de Atualizações e reinicie o NOC Tools para aplicá-las.</p>
+    </details>
     <div id="updates-releases"></div>
     <div class="actions" id="updates-actions" hidden>
       <a id="download-update" class="primary" target="_blank" rel="noopener noreferrer" hidden>Baixar atualização</a>
+      <button id="restart-update" class="primary" type="button" hidden>Reiniciar NOC Tools</button>
       <button id="reload-update" class="primary" type="button" hidden>Atualizar página</button>
       <button id="updates-evidence" class="secondary" type="button" hidden>Ver evidências</button>
     </div>

@@ -6,3 +6,9 @@ Exec=noc-tools
 Icon=noc-tools
 Terminal=false
 Categories=Network;
+StartupWMClass=io.github.dell4nosx.NocTools
+Actions=Browser;
+
+[Desktop Action Browser]
+Name=Abrir no navegador
+Exec=noc-tools --browser

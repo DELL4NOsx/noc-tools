@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 import hashlib
+import errno
 import json
 import ipaddress
+import os
 import re
+import shutil
 import sqlite3
 import sys
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 
 def local_timestamp():
@@ -88,7 +92,14 @@ def record_fingerprint(record):
 
 
 def open_database(database):
-    Path(database).parent.mkdir(parents=True, exist_ok=True)
+    Path(database).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if database != ":memory:":
+        try:
+            descriptor = os.open(database, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            os.close(descriptor)
     connection = sqlite3.connect(database, timeout=10)
     connection.row_factory = sqlite3.Row
     try:
@@ -150,6 +161,57 @@ def insert_result(connection, payload):
     return cursor.lastrowid
 
 
+def export_backup(connection, destination):
+    if [row[0] for row in connection.execute("PRAGMA quick_check")] != ["ok"]:
+        raise SystemExit("O banco falhou na verificação de integridade.")
+    rows = connection.execute("SELECT * FROM test_results ORDER BY id").fetchall()
+    document = {"format": "noc-tools-backup", "version": 1, "tests": [dict(row) for row in rows]}
+    destination = Path(destination)
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent,
+                                prefix=".noc-tools-backup-", delete=False) as backup_file:
+            temporary = Path(backup_file.name)
+            json.dump(document, backup_file, ensure_ascii=False, indent=2)
+            backup_file.write("\n")
+            backup_file.flush()
+            os.fsync(backup_file.fileno())
+        try:
+            os.link(temporary, destination)
+        except OSError as error:
+            if error.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.EXDEV):
+                raise
+            # Removable filesystems such as FAT may not support hard links.
+            descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                with os.fdopen(descriptor, "wb") as backup_file, temporary.open("rb") as source:
+                    shutil.copyfileobj(source, backup_file)
+                    backup_file.flush()
+                    os.fsync(backup_file.fileno())
+            except BaseException:
+                destination.unlink(missing_ok=True)
+                raise
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return len(rows)
+
+
+def validate_backup_record(record):
+    required = ("timestamp", "test_type", "origin", "destination", "parameters", "raw_result",
+                "normalized_result", "status", "observations")
+    if not isinstance(record, dict) or not all(isinstance(record.get(key), str) for key in required):
+        raise SystemExit("O backup contém um registro incompleto ou inválido.")
+    if record["status"] not in ("PASS", "FAIL", "ERROR"):
+        raise SystemExit("O backup contém um status desconhecido.")
+    try:
+        for field in ("parameters", "normalized_result"):
+            if not isinstance(json.loads(record[field]), dict):
+                raise ValueError
+    except ValueError:
+        raise SystemExit("O backup contém dados de diagnóstico inválidos.") from None
+
+
 def main():
     if len(sys.argv) < 3:
         raise SystemExit("usage: test_repository.py <database> <operation> [json]")
@@ -199,18 +261,11 @@ def main():
                               "same_status": first["status"] == second["status"],
                               "metrics": comparisons}, ensure_ascii=False))
         elif operation == "export":
-            rows = connection.execute("SELECT * FROM test_results ORDER BY id").fetchall()
-            document = {
-                "format": "noc-tools-backup",
-                "version": 1,
-                "tests": [dict(row) for row in rows],
-            }
-            with Path(payload["file"]).open("x", encoding="utf-8") as backup_file:
-                backup_file.write(json.dumps(document, ensure_ascii=False, indent=2) + "\n")
-            print(len(rows))
+            print(export_backup(connection, payload["file"]))
         elif operation == "import":
             document = json.loads(Path(payload["file"]).read_text(encoding="utf-8"))
-            if document.get("format") != "noc-tools-backup" or document.get("version") != 1 or not isinstance(document.get("tests"), list):
+            if (not isinstance(document, dict) or document.get("format") != "noc-tools-backup"
+                    or document.get("version") != 1 or not isinstance(document.get("tests"), list)):
                 raise SystemExit("unsupported or invalid backup file")
             imported = 0
             known = {
@@ -218,6 +273,7 @@ def main():
                 for row in connection.execute("SELECT * FROM test_results").fetchall()
             }
             for result in document["tests"]:
+                validate_backup_record(result)
                 result.setdefault("started_at", result.get("timestamp"))
                 result.setdefault("finished_at", result.get("timestamp"))
                 fingerprint = record_fingerprint(result)

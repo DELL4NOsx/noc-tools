@@ -8,26 +8,71 @@ o servidor, com o contexto de rede e DNS daquele PC.
 Em Linux Mint ou Ubuntu, gere o pacote na raiz do projeto com
 `bash packaging/build-deb.sh`. A pasta `dist/` recebe o pacote `.deb` e o
 manifesto oficial de atualizações. Instale o pacote com o instalador da
-distribuição e abra **NOC Tools** pelo menu. O processo atende em
-`http://127.0.0.1:8765/`. Encerre a instância manual se essa porta já estiver
-em uso. O histórico permanece no diretório de dados do usuário.
+distribuição e abra **NOC Tools** pelo menu para usar a janela própria. No
+Cinnamon, clique com o botão direito no ícone do NOC Tools para fixá-lo
+no painel. Para usar o navegador, escolha **Abrir no navegador** na janela
+ou execute `noc-tools --browser`. O histórico local é compartilhado entre
+os dois modos. As evidências que ainda estão na sessão pertencem à janela
+ou aba onde o teste foi executado.
 
-O pacote consulta o manifesto da última release estável do GitHub. Ao
-instalar uma atualização, salve ou exporte as evidências da aba antes
-de reiniciar a aplicação. O aplicativo de menu roda em segundo plano.
-Para encerrar essa instância, termine a sessão de usuário ou use o monitor
-de processos para encerrar o servidor local.
+O pacote consulta o manifesto da última release estável do GitHub.
+Em **Atualizações**, baixe o `.deb` e abra-o no instalador do Linux.
+Salve ou exporte as evidências das abas abertas e depois use
+**Reiniciar NOC Tools** no mesmo painel. Esse botão é oferecido pela instância
+local iniciada com o novo atalho. Ao sair de uma instalação anterior à
+`0.2.0-dev.3`, encerre a sessão do Linux uma vez e abra o atalho ao entrar
+novamente.
 
 Para preparar uma release, atualize `web/releases.json`, faça commit
 e envie uma tag que corresponda à versão, como `v0.2.0`. O workflow
-executa os testes e cria um rascunho com o `.deb`, o manifesto e os
+executa os testes e cria um rascunho com `noc-tools_all.deb`, o manifesto e os
 checksums. Revise o rascunho no GitHub antes de publicá-lo. Tags de
 pré-release geram rascunhos marcados como pré-release. O canal estável
 consulta releases estáveis publicadas.
 
-O diretório `site/` contém a página pública. No projeto Cloudflare Pages,
-use `site` como diretório de saída e a branch escolhida como produção.
-O card do SFHub pode apontar para o endereço HTTPS dessa página.
+### Distribuir pelo Gerenciador de Atualizações
+
+O botão de download da página pública oferece um único `.deb`. Ele instala o
+NOC Tools e cadastra sua fonte APT. As próximas versões aparecem no
+**Gerenciador de Atualizações** do Linux Mint após clicar em **Atualizar**.
+O pacote APT tem o sufixo Debian `.apt1` para que quem já instalou o pacote
+avulso da mesma versão também possa migrar pelo instalador gráfico.
+Para publicar uma revisão só do empacotamento, passe o número da revisão
+como terceiro argumento de `build-apt-site.sh` (por exemplo, `2` para `.apt2`).
+O histórico fica no diretório de dados do operador.
+
+Na estação que publica o piloto, gere uma chave dedicada uma única vez.
+Use a impressão digital completa da chave, mantenha a chave privada no
+GnuPG da estação e reutilize a mesma chave nas próximas publicações.
+
+```bash
+sudo apt install apt-utils gnupg
+export GPG_TTY=$(tty)
+gpg --quick-generate-key 'NOC Tools APT' ed25519 sign
+gpg --list-keys --fingerprint 'NOC Tools APT'
+```
+
+Para cada publicação, atualize a versão em `web/releases.json` e execute
+os comandos abaixo na raiz deste projeto. Substitua a impressão digital
+pelo valor que o GnuPG mostrou, sem espaços.
+
+```bash
+fingerprint='SUBSTITUA_PELA_IMPRESSAO_DIGITAL'
+saida=$(mktemp -d)
+bash packaging/build-apt-site.sh "$fingerprint" "$saida/site" &&
+  npx --yes wrangler@4 pages deploy "$saida/site" \
+    --project-name noc-tools --branch main
+```
+
+O diretório gerado já contém a página, o índice APT assinado e o
+instalador. Publique esse diretório completo. O card do SFHub segue
+apontando para `https://noc-tools.pages.dev/`.
+
+No primeiro PC do piloto, abra o `.deb` da página e clique em **Instalar**.
+Depois, no Gerenciador de Atualizações, clique em **Atualizar**. Para
+confirmar a fonte e a versão candidata, execute `apt-cache policy noc-tools`.
+Para validar a oferta de uma atualização na interface, publique uma versão
+superior enquanto esse PC ainda estiver com a anterior instalada.
 
 ## Rodar localmente no Linux
 
@@ -47,10 +92,36 @@ O MTR precisa de `mtr` (por exemplo, o pacote `mtr-tiny` no Mint/Debian).
 HTTP/TLS usa `curl`. A verificação de validade do certificado depende da
 versão do curl e do backend TLS. As demais dependências são as da CLI.
 
+## Proteção do histórico e publicação
+
+O modo padrão atende em loopback. Para uso de outro PC, configure somente
+o IP autorizado no modo LAN. Para uso via proxy, autentique a interface
+inteira e configure a origem HTTPS exata. Os comandos partem do coletor
+e podem alcançar destinos visíveis para ele. O modo LAN e o modo proxy
+mantêm o histórico local desativado.
+
+O GitHub guarda o código. O SQLite guarda evidências, destinos e
+observações no PC do operador. Guarde os backups de histórico fora do
+repositório e em local de acesso restrito.
+
+```bash
+./noc.sh backup export "$HOME/noc-tools-backup-$(date +%F-%H%M%S).json"
+```
+
+A exportação verifica a integridade do banco e falha se já houver arquivo
+com o mesmo nome. Para validar uma restauração, use outra pasta temporária
+em `NOC_DATA_DIR` e compare os resultados com `./noc.sh history`. A importação
+de um backup inválido não grava registros parciais.
+
+Revise as mudanças por pull request no GitHub. A publicação de pacotes
+APT usa a chave já configurada no sistema e a assinatura é verificada
+antes do deploy. Mantenha o bloqueio de force push nas branches usadas
+para releases.
+
 ## Temas e atualizações da interface
 
-O seletor **Tema** oferece Escuro, Claro e Sistema e guarda a preferência
-no navegador. **Atualizações** mostra a versão da interface, as notas e
+O seletor **Tema** oferece Escuro, Claro, Sistema, Azul oceano, Verde floresta,
+Roxo aurora e Areia, e guarda a preferência no navegador. **Atualizações** mostra a versão da interface, as notas e
 a situação do serviço. O servidor lê `web/releases.json` na inicialização
 e verifica o arquivo em disco quando a interface consulta atualizações.
 

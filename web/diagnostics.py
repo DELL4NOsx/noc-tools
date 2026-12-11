@@ -49,7 +49,7 @@ def prepare(request, bgp_source=None, bgp_sudo=False):
     if not isinstance(request, dict):
         raise ValueError("Envie os parâmetros do diagnóstico.")
     tool = request.get("diagnostic")
-    if tool not in ("ping", "series", "route", "mtr", "mtu", "dns", "dns-compare", "http", "tcp", "ip", "cidr", "extract", "bgp"):
+    if tool not in ("ping", "series", "route", "mtr", "mtu", "dns", "dns-compare", "http", "tcp", "udp", "ip", "cidr", "extract", "bgp"):
         raise ValueError("Selecione um diagnóstico disponível.")
     bash = ["bash", str(CLI)]
     if tool == "ip":
@@ -109,17 +109,25 @@ def prepare(request, bgp_source=None, bgp_sudo=False):
                        "Todas as consultas saem da mesma estação. O comparativo ignora TTL e ordem dos registros.")
     if tool in ("ping", "series"):
         count = 10 if tool == "series" else request.get("count", 3)
-        if type(count) is not int or count not in (3, 5, 10):
-            raise ValueError("Selecione 3, 5 ou 10 pacotes.")
+        if type(count) is not int or not 1 <= count <= 100:
+            raise ValueError("Informe uma quantidade inteira de 1 a 100 pacotes.")
         return collect(bash + ["ping", target, "--format", "json", "--count", str(count)],
                        tool, {"Pacotes": count}, target,
                        "Janela curta de dez sondas ICMP." if tool == "series" else None)
-    if tool == "tcp":
+    if tool in ("tcp", "udp"):
         port = request.get("port")
+        protocol = tool.upper()
         if not is_ip(target) or type(port) is not int or not 1 <= port <= 65535:
-            raise ValueError("Informe um IP e uma porta TCP de 1 a 65535.")
-        return collect((target, port), "tcp", {"Porta TCP": port}, target,
-                       "Testa uma única conexão TCP. Um timeout pode ter diversas causas.")
+            raise ValueError(f"Informe um IP e uma porta {protocol} de 1 a 65535.")
+        limitation = "Testa uma única conexão TCP. Um timeout pode ter diversas causas."
+        if tool == "udp":
+            address = ipaddress.ip_address(target)
+            if address.version == 6 and address.ipv4_mapped:
+                address = address.ipv4_mapped
+            if address.is_multicast or address.is_unspecified or str(address) == "255.255.255.255":
+                raise ValueError("Informe um endereço IP unicast para o teste UDP.")
+            limitation = "Uma sonda UDP sem dados. Serviços que exigem uma mensagem válida podem ficar em silêncio."
+        return collect((target, port), tool, {f"Porta {protocol}": port}, target, limitation)
     if tool == "route":
         return collect(bash + ["route", target], "route", target=target,
                        limitation="Um salto sem resposta ainda pode encaminhar tráfego.")
@@ -184,14 +192,14 @@ def is_ip(value):
     return True
 
 
-def run_command(command):
+def run_command(command, timeout=40):
     with subprocess.Popen(
         command, cwd=CLI.parent, stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
         errors="replace", start_new_session=True, env={**os.environ, "LC_ALL": "C"},
     ) as process:
         try:
-            stdout, stderr = process.communicate(timeout=40)
+            stdout, stderr = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -642,9 +650,30 @@ def check_tcp(endpoint):
             "interpretation": "A porta aceitou uma conexão TCP."}
 
 
-def run_diagnostic(tool, plan):
-    command, parser, parameters, target, limitation = plan
-    started = monotonic()
+def check_udp(endpoint):
+    family = socket.AF_INET6 if ":" in endpoint[0] else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as connection:
+            connection.settimeout(3)
+            connection.connect(endpoint)
+            connection.send(b"")
+            response = connection.recv(65535)
+    except ConnectionRefusedError:
+        return {"status": "FAIL", "evidence": "O sistema recebeu uma indicação de porta inalcançável.",
+                "interpretation": "A sonda UDP foi recusada neste caminho."}
+    except TimeoutError:
+        return {"status": "ERROR", "error_code": "udp_no_response",
+                "evidence": "Nenhum datagrama de resposta em 3 segundos.",
+                "interpretation": "Inconclusivo. O silêncio não indica se a porta está aberta, fechada ou filtrada."}
+    except OSError as error:
+        return {"status": "ERROR", "evidence": str(error),
+                "interpretation": "O coletor não conseguiu completar a sonda UDP."}
+    return {"status": "PASS", "evidence": f"Datagrama UDP recebido com {len(response)} byte(s).",
+            "interpretation": "O endereço e a porta testados responderam à sonda UDP.",
+            "metrics": {"Bytes recebidos": len(response)}}
+
+
+def start_result(tool, parameters, target, limitation):
     result = {
         "id": str(uuid.uuid4()), "schema_version": "1.0", "tool": "noc-tools", "diagnostic": tool,
         "target": {"value": target}, "origin": {"kind": "web-server", "hostname": socket.gethostname()},
@@ -654,9 +683,26 @@ def run_diagnostic(tool, plan):
     }
     if limitation:
         result["limitations"].append(limitation)
+    return result
+
+
+def finish_result(result, started):
+    result["exit_code"] = {"PASS": 0, "FAIL": 3, "ERROR": 1}[result["status"]]
+    result["finished_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    result["duration_ms"] = round((monotonic() - started) * 1000)
+    return result
+
+
+def run_diagnostic(tool, plan):
+    command, parser, parameters, target, limitation = plan
+    timeout = max(40, parameters["Pacotes"] + 15) if parser == "ping" else 40
+    started = monotonic()
+    result = start_result(tool, parameters, target, limitation)
     try:
         if parser == "tcp":
             result.update(check_tcp(command))
+        elif parser == "udp":
+            result.update(check_udp(command))
         elif parser == "bgp-lab":
             result.update(looking_glass.simulate(*command))
         elif parser == "bgp-capture":
@@ -700,16 +746,13 @@ def run_diagnostic(tool, plan):
             station_text = json.dumps(station, ensure_ascii=False, indent=2)
             result["evidence"] = f"{result['evidence']}\n\nFicha da estação:\n{station_text}".strip()
         else:
-            result.update(parse_command(parser, *run_command(command)))
+            result.update(parse_command(parser, *run_command(command, timeout=timeout)))
     except FileNotFoundError:
         result.update(status="ERROR", interpretation=f"Dependência ausente no PC servidor: {command[0]}.")
     except subprocess.TimeoutExpired:
-        result.update(status="ERROR", interpretation="O teste excedeu o limite de 40 segundos.")
+        result.update(status="ERROR", interpretation=f"O teste excedeu o limite de {timeout} segundos.")
     except (ValueError, TypeError, KeyError, OSError):
         result.update(status="ERROR", interpretation="Falha ao coletar ou interpretar o resultado.")
-    if tool in ("tcp", "mtu"):
+    if tool in ("tcp", "udp", "mtu"):
         result["metrics"] = {**parameters, **result["metrics"]}
-    result["exit_code"] = {"PASS": 0, "FAIL": 3, "ERROR": 1}[result["status"]]
-    result["finished_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
-    result["duration_ms"] = round((monotonic() - started) * 1000)
-    return result
+    return finish_result(result, started)

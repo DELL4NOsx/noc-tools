@@ -42,6 +42,22 @@ tmp/
 .DS_Store
 /dist/
 __pycache__/
+/.wrangler/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+noc-tools-backup*.json
+noc-tools-20??-??-??*.json
+noc-tools-20??-??-??*.txt
+.env
+.env.*
+*.key
+*.pem
 
 # Windows
 Thumbs.db
