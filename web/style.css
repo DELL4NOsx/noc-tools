@@ -373,9 +373,12 @@ footer span { color: var(--accent); }
 #updates-dialog::backdrop { background: #04101c92; }
 #updates-releases { display: grid; gap: 10px; }
 .release-item { padding: 12px 14px; background: var(--bg); border: 1px solid var(--edge); border-radius: 9px; }
-.release-item h3, .resolver-card h4 { font-size: .94rem; margin: 0; }
-.release-item p { margin: 6px 0; font-weight: 650; }
-.release-item ul { padding-inline-start: 18px; margin: 6px 0 0; color: var(--muted); }
+.resolver-card h4 { font-size: .94rem; margin: 0; }
+.release-item summary { color: var(--text); line-height: 1.65; }
+.release-version { color: var(--accent); white-space: nowrap; }
+.release-title, .release-item summary .state { margin-inline-start: 9px; }
+.release-item ul { padding-inline-start: 20px; margin: 8px 0 0; color: var(--muted); font-size: .86rem; }
+.release-item li + li { margin-top: 5px; }
 .fields [data-field="resolvers"], .field-note { flex-basis: 100%; }
 .field-note { margin: 0; font-size: .81rem; color: var(--muted); }
 .shortcut-groups { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 12px 22px; }

@@ -1539,6 +1539,7 @@ systemTheme.addEventListener("change", () => applyTheme(themePicker.value));
 
 const webVersion = document.querySelector('meta[name="noc-version"]').content;
 let releaseInfo;
+let renderedReleaseNotes;
 
 function newerVersion(candidate, installed) {
   const parse = (value) => /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(value);
@@ -1563,10 +1564,37 @@ function newerVersion(candidate, installed) {
   return left.length > right.length;
 }
 
+function renderReleaseNotes(releases, latest, installed) {
+  const signature = JSON.stringify([releases, latest, installed]);
+  if (renderedReleaseNotes === signature) return;
+  renderedReleaseNotes = signature;
+  const list = byId("updates-releases");
+  const valid = releases.filter((release) => release && typeof release.version === "string");
+  valid.sort((a, b) => newerVersion(a.version, b.version) ? -1 : newerVersion(b.version, a.version) ? 1 : 0);
+  list.replaceChildren();
+  for (const release of valid) {
+    const item = node("details", null, "release-item");
+    const active = release.version === webVersion;
+    const available = release.version === latest && newerVersion(latest, installed);
+    item.open = active || available || release === valid[0];
+    const summary = node("summary");
+    summary.append(node("strong", "Versão " + release.version, "release-version"));
+    if (typeof release.title === "string") summary.append(node("span", release.title, "release-title"));
+    if (active || available) summary.append(node("span", active ? "Em execução" : "Disponível", "state"));
+    item.append(summary);
+    if (Array.isArray(release.notes)) {
+      const notes = node("ul");
+      for (const note of release.notes) {
+        if (typeof note === "string") notes.append(node("li", note));
+      }
+      item.append(notes);
+    }
+    list.append(item);
+  }
+}
+
 function renderUpdates() {
   const status = byId("updates-status");
-  const list = byId("updates-releases");
-  list.replaceChildren();
   if (!releaseInfo) {
     status.textContent = "Não foi possível consultar as versões.";
     byId("updates-actions").hidden = true;
@@ -1594,23 +1622,7 @@ function renderUpdates() {
   byId("reload-update").hidden = !reload;
   byId("restart-update").hidden = reload || !restart || !canRestart;
   byId("updates-evidence").hidden = !reload && !restart;
-  for (const release of releases) {
-    if (!release || typeof release.version !== "string") continue;
-    const item = node("article", null, "release-item");
-    const top = node("div", null, "result-heading");
-    top.append(node("h3", "Versão " + release.version));
-    if (release.version === webVersion) top.append(node("span", "Sua versão", "state"));
-    item.append(top);
-    if (typeof release.title === "string") item.append(node("p", release.title));
-    if (Array.isArray(release.notes)) {
-      const notes = node("ul");
-      for (const note of release.notes) {
-        if (typeof note === "string") notes.append(node("li", note));
-      }
-      item.append(notes);
-    }
-    list.append(item);
-  }
+  renderReleaseNotes(releases, latest, installed);
 }
 
 async function checkUpdates() {

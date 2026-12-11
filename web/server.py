@@ -51,6 +51,17 @@ def release_manifest(path):
         return None
 
 
+def release_history(installed, candidate):
+    history = {}
+    for source in (installed, candidate):
+        if source is None:
+            continue
+        for entry in source["releases"]:
+            if isinstance(entry, dict) and isinstance(entry.get("version"), str):
+                history.setdefault(entry["version"], entry)
+    return list(history.values())
+
+
 @lru_cache(maxsize=1)
 def github_manifest(_interval):
     try:
@@ -209,7 +220,7 @@ class InterfaceHandler(BaseHTTPRequestHandler):
                 "running": self.server.release["current"],
                 "installed": installed["current"],
                 "latest": candidate["current"] if candidate else installed["current"],
-                "releases": (candidate or installed)["releases"],
+                "releases": release_history(installed, candidate),
                 "download": download,
                 "directDownload": direct_download,
                 "canRestart": self.server.desktop_restart and self.local_history() is not None,

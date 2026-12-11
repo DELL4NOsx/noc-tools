@@ -1,83 +1,103 @@
 {
-  "current": "0.2.0-dev.9",
+  "current": "0.2.0-dev.10",
   "package": "noc-tools_all.deb",
   "releases": [
+    {
+      "version": "0.2.0-dev.10",
+      "title": "Histórico de mudanças por versão",
+      "notes": [
+        "O painel Atualizações descreve as alterações da dev.1 à dev.9, incluindo as revisões apt1 e apt2 da dev.4.",
+        "Cada versão tem uma seção expansível. A versão em execução e uma atualização disponível ficam identificadas.",
+        "As notas locais permanecem visíveis quando o canal remoto omite versões antigas."
+      ]
+    },
     {
       "version": "0.2.0-dev.9",
       "title": "Coleta mais legível e proteção do histórico",
       "notes": [
-        "O gráfico mantém a faixa habitual legível e destaca picos acima da escala.",
-        "O MTR mostra o essencial primeiro e mantém os IPs em uma linha.",
-        "O servidor valida o Host e o formato do corpo. Backups verificam a integridade e preservam arquivos existentes."
+        "O gráfico mantém a faixa habitual visível e destaca os picos acima da escala com o valor em milissegundos.",
+        "O painel passa a atualizar as barras e as linhas da rota no lugar durante a coleta.",
+        "O MTR mantém IPs em uma linha e separa mínima, máxima, desvio e jitter em métricas detalhadas.",
+        "O servidor restringe Host, origem e formato das requisições, além de limitar conexões concorrentes e o volume da coleta.",
+        "Backups verificam a integridade do SQLite e preservam arquivos existentes. Importações inválidas são revertidas por inteiro."
       ]
     },
     {
       "version": "0.2.0-dev.8",
-      "title": "Medições de rede em tempo real",
+      "title": "Diagnósticos de rede em tempo real",
       "notes": [
-        "Veja pacotes e latência do Ping e da Série ICMP enquanto o teste roda.",
-        "Acompanhe saltos do Traceroute e respostas do MTR assim que forem observados.",
-        "Use o modo contínuo no Ping ou no MTR e clique em Parar para guardar a coleta parcial."
+        "Ping e Série ICMP passam a mostrar contagens, perda parcial, latências e o gráfico das últimas sondas durante a coleta.",
+        "O Traceroute mostra os saltos observados durante o teste. O MTR atualiza as contagens e latências por salto.",
+        "Adiciona modo contínuo de até 300 pacotes no Ping e até 60 ciclos no MTR.",
+        "O botão Parar encerra a coleta e permite guardar o resultado parcial. Uma sonda ainda em trânsito fica sem confirmação."
       ]
     },
     {
       "version": "0.2.0-dev.7",
-      "title": "Formulários alinhados e preenchimento rápido",
+      "title": "Preenchimento rápido e Ping de até 100 pacotes",
       "notes": [
-        "Use atalhos para preencher destinos e resolvedores de teste.",
-        "O Ping aceita de 1 a 100 pacotes, com atalhos para as contagens mais usadas.",
-        "Os campos de seleção e digitação usam a mesma altura e seguem o tema."
+        "Adiciona atalhos de destino para ferramentas de conectividade, como 8.8.8.8, 1.1.1.1 e 9.9.9.9.",
+        "Adiciona atalhos de domínio e resolvedor no DNS. O comparativo aceita de dois a quatro resolvedores e permite colar a lista.",
+        "O Ping aceita qualquer quantidade inteira de 1 a 100 pacotes, com atalhos de contagem e tempo de espera ajustado.",
+        "Alinha a altura de campos e seletores e reorganiza o formulário quando falta espaço."
       ]
     },
     {
       "version": "0.2.0-dev.6",
-      "title": "Layout, temas e teste de portas UDP",
+      "title": "Layout responsivo, ajuda e UDP",
       "notes": [
-        "Abra Como funciona para ver a explicação de cada ferramenta e seção.",
-        "Use a ferramenta Portas TCP/UDP para testar um destino por vez.",
-        "Escolha Azul oceano, Verde floresta, Roxo aurora ou Areia no seletor de tema."
+        "Reorganiza cabeçalho, cards e menu. Em janelas estreitas, o menu de ferramentas pode ser recolhido.",
+        "Adiciona Como funciona, fechado por padrão, nas ferramentas e nas telas de Evidências, Histórico e Atualizações.",
+        "Reúne TCP e UDP na tela Portas TCP/UDP. Uma sonda UDP sem resposta aparece como Inconclusivo.",
+        "Adiciona Azul oceano, Verde floresta, Roxo aurora e Areia ao seletor, que guarda a última escolha."
       ]
     },
     {
       "version": "0.2.0-dev.5",
-      "title": "Janela própria do NOC Tools",
+      "title": "Aplicativo com janela própria",
       "notes": [
-        "Abra o NOC Tools pelo menu para usar uma janela própria, com ícone no painel.",
-        "Use Abrir no navegador para continuar no modo web local."
+        "O atalho NOC Tools abre uma janela dedicada no Linux Mint, com ícone próprio que pode ser fixado no painel.",
+        "A opção Abrir no navegador continua disponível na janela e nas ações do atalho.",
+        "A janela e o modo no navegador usam o mesmo histórico SQLite local.",
+        "O pacote da janela própria foi disponibilizado no repositório APT do piloto."
       ]
     },
     {
       "version": "0.2.0-dev.4",
-      "title": "Recuperação das evidências ao recarregar",
+      "title": "Recuperação da sessão e piloto de atualizações APT",
       "notes": [
-        "Os resultados, a seleção e os dados da O.S. são restaurados ao recarregar a mesma aba.",
-        "O navegador alerta antes de sair com testes ou evidências pendentes."
+        "A mesma aba recupera resultados, seleção, referência de O.S. e observações depois de recarregar.",
+        "A interface alerta antes de sair com testes em curso ou evidências ainda não preservadas.",
+        "A revisão APT apt1 inclui a fonte assinada do NOC Tools no instalador.",
+        "A revisão APT apt2 valida o caminho de atualização pelo Gerenciador de Atualizações do Linux Mint."
       ]
     },
     {
       "version": "0.2.0-dev.3",
-      "title": "Instalação e atualização simplificadas",
+      "title": "Instalação mais simples e seleção de evidências",
       "notes": [
-        "Baixe o instalador diretamente pelo painel de atualizações.",
-        "Reinicie o NOC Tools pela própria interface após instalar uma nova versão.",
-        "As evidências começam desmarcadas e podem ser selecionadas ou desmarcadas em conjunto."
+        "O painel de Atualizações ganha um link direto para baixar o instalador quando disponível.",
+        "Após instalar uma versão nova, o botão Reiniciar NOC Tools aplica a atualização pela própria interface.",
+        "O reinício aguarda o encerramento dos testes e a preservação das evidências pendentes da sessão.",
+        "As evidências começam desmarcadas. Há ações para selecionar tudo, limpar a seleção e ver a contagem."
       ]
     },
     {
       "version": "0.2.0-dev.2",
-      "title": "Instalação compatível com as duas variantes do MTR",
+      "title": "Compatibilidade com MTR e MTR Tiny",
       "notes": [
-        "O pacote aceita o mtr ou o mtr-tiny já instalado na estação."
+        "O instalador passa a aceitar mtr ou mtr-tiny. Uma variante já instalada pode continuar sendo usada.",
+        "Esta foi a primeira pré-release do piloto disponibilizada no GitHub com o instalador e os arquivos de verificação."
       ]
     },
     {
       "version": "0.2.0-dev.1",
-      "title": "DNS comparativo e ficha da estação",
+      "title": "Primeiro pacote para Linux Mint e Ubuntu",
       "notes": [
-        "Compare até quatro resolvedores DNS e salve o resultado como uma evidência.",
-        "Veja hostname, gateways e resolvedores configurados em Meu IP.",
-        "Escolha tema escuro, claro ou o padrão do sistema.",
-        "Acompanhe versões e notas no painel de atualizações."
+        "Adiciona um instalador .deb e um atalho no menu que abre a interface local no navegador.",
+        "Adiciona DNS comparativo para consultar até quatro resolvedores e salvar a comparação como uma evidência.",
+        "Expande Meu IP com hostname, gateways e resolvedores configurados na estação.",
+        "Adiciona temas Escuro, Claro e Sistema e o painel de versões e notas."
       ]
     }
   ]
